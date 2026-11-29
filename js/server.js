@@ -2,7 +2,11 @@ import { toast } from "./ui.js";
 import { loadSounds, playBgm } from "./sound.js";
 import { fetchRooms, nickTakenInLobby, normalizeRooms, upsertRoom } from "./lobby-rooms.js";
 import { beaconPvpAway, fetchPvpDuel } from "./pvp.js?v=awayNick1";
-import { applyI18n, roomStatusLabel, t } from "./ui-i18n.js?v=i18n47";
+import { applyI18n, roomStatusLabel, t } from "./ui-i18n.js?v=i18n50";
+
+function roomModeLabel(mode) {
+  return mode === "draft" ? t("server.mode.draft") : t("server.mode.standard");
+}
 
 const NICK_STORE = "kirafan.server.nick";
 const ROOM_ID_STORE = "kirafan.room.id";
@@ -95,9 +99,8 @@ function renderRooms() {
     tr.dataset.id = room.id;
     tr.classList.toggle("on", room.id === selectedId);
     tr.title = t("server.dblclick");
-    const ban = room.banlist === "없음" ? t("common.none") : room.banlist;
     const status = roomStatusLabel(room.status);
-    for (const text of [ban, room.name, room.summoners, status]) {
+    for (const text of [roomModeLabel(room.mode), room.name, room.summoners, status]) {
       const td = document.createElement("td");
       td.textContent = text;
       tr.append(td);
@@ -198,6 +201,7 @@ async function createRoom() {
   const room = {
     id: `room-${now}`,
     banlist: "없음",
+    mode: "standard",
     name,
     summoners: nick,
     host: nick,

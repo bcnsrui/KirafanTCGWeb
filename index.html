@@ -7,18 +7,69 @@
   <link rel="icon" type="image/png" href="/favicon.png?v=3">
   <link rel="apple-touch-icon" href="/favicon.png?v=3">
   <title data-i18n="app.title">키라라 판타지아 카드게임</title>
-  <link rel="stylesheet" href="css/style.css?v=w28">
+  <link rel="stylesheet" href="css/style.css?v=w29">
   <script>
-    /* 웹: 메인 복귀 시 무결성 화면 깜빡임 방지. exe는 실행마다 검사하므로 숨기지 않음 */
+    /* 웹: 메인 복귀 시 무결성 화면 깜빡임 방지. exe는 실행마다 검사하므로 숨기지 않음.
+     * 로컬 개발: 깨진 Service Worker / 강제 원격 무결성이 부트를 영원히 멈추게 하지 않음. */
     (function () {
       try {
         var tauri = !!(window.__TAURI__ || window.__TAURI_INTERNALS__);
+        var host = location.hostname;
+        var local = host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+
+        if (local) {
+          try { localStorage.removeItem("updateUseLocal"); } catch (e) { /* ignore */ }
+          if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              var had = regs && regs.length;
+              return Promise.all((regs || []).map(function (r) { return r.unregister(); })).then(function () {
+                return had;
+              });
+            }).then(function (had) {
+              var done = function () {
+                try {
+                  if (had && !sessionStorage.getItem("kirafan-sw-cleared")) {
+                    sessionStorage.setItem("kirafan-sw-cleared", "1");
+                    location.reload();
+                  }
+                } catch (e) { /* ignore */ }
+              };
+              if (window.caches && caches.keys) {
+                caches.keys().then(function (keys) {
+                  return Promise.all((keys || []).map(function (k) {
+                    return String(k).indexOf("kirafan") >= 0 ? caches.delete(k) : null;
+                  }));
+                }).then(done, done);
+              } else {
+                done();
+              }
+            }).catch(function () { /* ignore */ });
+          }
+        }
+
         if (tauri) return;
         if (sessionStorage.getItem("kirafan-boot-session-ok") === "1"
             || localStorage.getItem("kirafan-boot-done")
             || localStorage.getItem("kirafan-manifest-meta")) {
           document.documentElement.classList.add("boot-skip");
         }
+
+        /* 모듈/SW가 죽어도 오버레이에 영구 고정되지 않게 */
+        setTimeout(function () {
+          try {
+            var ov = document.getElementById("boot-overlay");
+            if (!ov) return;
+            var blocked = !ov.hidden && !ov.classList.contains("hidden")
+              && !document.documentElement.classList.contains("boot-skip");
+            if (!blocked) return;
+            document.documentElement.classList.add("boot-skip");
+            ov.classList.add("hidden");
+            ov.hidden = true;
+            var menu = document.getElementById("main-menu");
+            if (menu) menu.classList.remove("booting");
+            sessionStorage.setItem("kirafan-boot-session-ok", "1");
+          } catch (e) { /* ignore */ }
+        }, 4000);
       } catch (e) { /* ignore */ }
     })();
   </script>
@@ -144,6 +195,10 @@
         </div>
       </label>
       <label class="settings-row">
+        <span data-i18n="common.creamateVoice">크리에메이트 보이스</span>
+        <input id="settings-voice" type="range" min="0" max="100" step="1">
+      </label>
+      <label class="settings-row">
         <span data-i18n="common.sfx">효과음</span>
         <input id="settings-sfx" type="range" min="0" max="100" step="1">
       </label>
@@ -170,6 +225,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="js/main.js?v=webIntegrity14"></script>
+  <script type="module" src="js/main.js?v=volSplit1"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-22T02:57:37Z",
+  "generatedAt": "2026-11-24T14:14:05Z",
   "files": {
     "data/ai/cards.json": {
       "sha256": "34af0d816da2fb04716ed407955dff751cff27af715522a627cc15c245d4b5a2",
@@ -43,13 +43,13 @@
       "source": "data"
     },
     "data/en/puzzle-hints.json": {
-      "sha256": "9088155600cdb08348a5c49b15f60c7805cbe5302cd08399d0564727afbfc343",
-      "size": 54297,
+      "sha256": "007aa35cc533d8ce8b15c91b248097cfcc1827aa9026cfaba22f2dbdd62a04ec",
+      "size": 56286,
       "source": "data"
     },
     "data/en/puzzles.json": {
-      "sha256": "f8083bf5a5db00c129bca3569ee96a25b0d1fda4b2d5bbc18eee6cb7ba19338c",
-      "size": 174299,
+      "sha256": "72efebce7d4e3565761daaaecbf6908f5dfc0a0bc765e4dfd2ee506767023c17",
+      "size": 175378,
       "source": "data"
     },
     "data/engine.json": {
@@ -68,8 +68,8 @@
       "source": "data"
     },
     "data/ja/_puzzle_hints_ja.json": {
-      "sha256": "c2f09c3a793e5850f91ea95c48a7033e058b85ec50bb47b1b3b004925e6aa9fe",
-      "size": 57485,
+      "sha256": "2f4b66e2ed46bb550f70c5e832c63492b29557d82104995b28ed64bbe18b4f07",
+      "size": 61729,
       "source": "data"
     },
     "data/ja/cards.json": {
@@ -83,23 +83,23 @@
       "source": "data"
     },
     "data/ja/puzzle-hints.json": {
-      "sha256": "f4c3fdedd10e9bf4476c6f28f6bed797c3b196eb32a087da8145f45256357fac",
-      "size": 64847,
+      "sha256": "69ba86f3384ff180af76b3b7e03cd04df9248cd12d6911ddf686bedf49f7cd4e",
+      "size": 67171,
       "source": "data"
     },
     "data/ja/puzzles.json": {
-      "sha256": "0d867b0208d7ddb863b196564a50e560215fddb89ee1ac0328e93a191a63603e",
-      "size": 186819,
+      "sha256": "39db20f9ca848c816cd77ff0475d988ea9a00baa94aafa6c51c0dcf172fc7fba",
+      "size": 188132,
       "source": "data"
     },
     "data/puzzles.json": {
-      "sha256": "7e2c30b11c04de3b85fb161af320047badc99ab085809a4d63a72250a9842639",
-      "size": 179833,
+      "sha256": "d4267114a574a6bd1f2b924a6cb4dd9c74f0bdcaad315492d8765c4274c6ca9d",
+      "size": 181085,
       "source": "data"
     },
     "data/scripts.json": {
-      "sha256": "ff90355c2a536954e89df9af5fa1162bcc044ac43539ba8a5c9ca5320f82ba40",
-      "size": 226463,
+      "sha256": "98728ce3096dd4d0f78f7f43599b02cca1c4b0c8ad918aa59fd845b5e33424c2",
+      "size": 228442,
       "source": "data"
     },
     "data/sounds.json": {

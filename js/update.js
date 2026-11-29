@@ -1,6 +1,6 @@
 /* Fetch remote manifest, verify sha-256, download into browser cache or exe data folder. */
 
-import { assetUrl, dataUrl, shellFileUrl, shellManifestUrl } from "./config.js";
+import { assetUrl, dataUrl, shellFileUrl, shellManifestUrl, UPDATE_BASE, REPOS } from "./config.js";
 import { CACHE_NAME, cacheKey } from "./update-cache.js";
 import { isTauri, invoke } from "./runtime.js";
 import {
@@ -143,14 +143,23 @@ async function downloadAndApplyPack(manifest, name, packInfo, onProgress) {
   return { written, hash };
 }
 
-async function loadManifestJson(url) {
-  const res = await fetch(bustRemoteCache(url), { cache: "no-store" });
-  if (!res.ok) throw new Error(`매니페스트 ${res.status}`);
-  const manifest = await res.json();
-  if (!manifest || manifest.version !== 1 || !manifest.files) {
-    throw new Error("매니페스트 형식 오류");
+async function loadManifestJson(url, timeoutMs = 8000) {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(bustRemoteCache(url), {
+      cache: "no-store",
+      signal: ctrl?.signal,
+    });
+    if (!res.ok) throw new Error(`매니페스트 ${res.status}`);
+    const manifest = await res.json();
+    if (!manifest || manifest.version !== 1 || !manifest.files) {
+      throw new Error("매니페스트 형식 오류");
+    }
+    return manifest;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return manifest;
 }
 
 export async function fetchManifest() {
@@ -228,7 +237,8 @@ function isLocalDevHost() {
   }
 }
 
-export async function checkAndApplyUpdates(onProgress) {
+export async function checkAndApplyUpdates(onProgress, options = {}) {
+  const verifyContent = !!options.verifyContent;
   const report = (status, message, extra = {}) => {
     const info = { status, message, updated: 0, checked: 0, bytesDone: 0, bytesTotal: 0, ...extra };
     if (onProgress) onProgress(info);
@@ -241,7 +251,7 @@ export async function checkAndApplyUpdates(onProgress) {
   } catch (err) {
     const prev = metaGet();
     installDataFetchHook();
-    await ensureServiceWorker().catch(() => null);
+    void ensureServiceWorker();
     if (prev) {
       const rev = prev.generatedAt ? `g:${prev.generatedAt}` : prev.count != null ? `c:${prev.count}` : null;
       return report("offline", `갱신 확인 실패 — 이전 데이터로 진행 (${err.message || err})`, { revision: rev });
@@ -259,18 +269,20 @@ export async function checkAndApplyUpdates(onProgress) {
   if (!entries.length) {
     metaSet(manifest);
     installDataFetchHook();
-    await ensureServiceWorker().catch(() => null);
+    void ensureServiceWorker();
     return report("ok", "받을 파일 없음", { checked: 0, updated: 0, revision });
   }
 
   // Local web_server: files are already on disk — don't fill Cache Storage / re-hash hundreds of pics.
   // (Force remote integrity with localStorage updateUseLocal=0.)
+  // PvP match start / reconnect uses verifyContent and must not skip.
   let forceRemote = false;
   try { forceRemote = localStorage.getItem("updateUseLocal") === "0"; } catch { /* ignore */ }
-  if (!isTauri() && isLocalDevHost() && !forceRemote) {
+  if (!isTauri() && isLocalDevHost() && !forceRemote && !verifyContent) {
     metaSet(manifest);
     installDataFetchHook();
-    await ensureServiceWorker().catch(() => null);
+    // Never await SW here — ready can hang forever after cache clears / bad SW state
+    void ensureServiceWorker();
     return report("ok", "로컬 개발 — 디스크 파일 사용", {
       checked: entries.length,
       updated: 0,
@@ -285,19 +297,37 @@ export async function checkAndApplyUpdates(onProgress) {
 
   const need = [];
   let bytesTotal = 0;
-  const yieldEvery = isTauri() ? 40 : 8;
+  const yieldEvery = verifyContent ? 4 : (isTauri() ? 40 : 8);
   for (let i = 0; i < toCheck.length; i++) {
     const [path, info, rel] = toCheck[i];
+    if (isClientForbidden(path)) continue;
     if (i % yieldEvery === 0 || i + 1 === toCheck.length) {
       onProgress?.({
         status: "checking",
-        message: `파일 확인 중… ${i + 1} / ${toCheck.length}`,
+        message: verifyContent
+          ? `내용 무결성 검사중… ${i + 1} / ${toCheck.length}`
+          : `파일 확인 중… ${i + 1} / ${toCheck.length}`,
         checked: i + 1,
         index: i + 1,
         total: toCheck.length,
         current: path,
       });
       await new Promise((r) => setTimeout(r, 0));
+    }
+    if (verifyContent) {
+      // Re-hash file body (catches same-name mods that header-only checks miss).
+      const buf = await readStored(path);
+      if (buf) {
+        const dig = await sha256(buf);
+        if (dig === info.sha256) {
+          try { await stampStoredHash(path, dig); } catch { /* ignore */ }
+          continue;
+        }
+      }
+      await deleteStored(path);
+      need.push([path, info, rel]);
+      bytesTotal += info.size || 0;
+      continue;
     }
     const have = await storedHash(path);
     if (have === info.sha256) continue;
@@ -325,7 +355,7 @@ export async function checkAndApplyUpdates(onProgress) {
   if (!need.length) {
     metaSet(manifest, { packs: packStampVerified() });
     installDataFetchHook();
-    await ensureServiceWorker().catch(() => null);
+    void ensureServiceWorker();
     const where = isTauri() ? (await getDataPath()) || "데이터 폴더" : "이 브라우저 저장소";
     return report("ok", `데이터 최신 (${where})`, {
       checked: toCheck.length,
@@ -480,7 +510,7 @@ export async function checkAndApplyUpdates(onProgress) {
 
   metaSet(manifest, { packs: { ...packStampVerified(), ...packHashes } });
   installDataFetchHook();
-  await ensureServiceWorker().catch(() => null);
+  void ensureServiceWorker();
   return report("ok", updated ? `${updated}개 파일 저장 (${formatBytes(bytesDone)})` : "데이터 최신", {
     checked: toCheck.length,
     updated,
@@ -488,6 +518,11 @@ export async function checkAndApplyUpdates(onProgress) {
     bytesTotal,
     revision,
   });
+}
+
+/** PvP match start / reconnect: re-hash every file body (not just headers) then repair mismatches. */
+export function verifyContentAndApplyUpdates(onProgress) {
+  return checkAndApplyUpdates(onProgress, { verifyContent: true });
 }
 
 /** Download one asset trying GitHub / jsDelivr / same-origin (hook bypassed while updating). */
@@ -510,21 +545,63 @@ async function fetchFreshBuffer(path, source, info, attempt = 1) {
   let lastErr = null;
   const start = Math.max(0, (attempt - 1) % urls.length);
   const ordered = [...urls.slice(start), ...urls.slice(0, start)];
-  for (const url of ordered) {
-    try {
-      const res = await fetch(url, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const buf = await res.arrayBuffer();
-      if (info?.size && buf.byteLength && Math.abs(buf.byteLength - info.size) > info.size * 0.5) {
-        // clearly wrong payload (HTML error page etc.)
-        throw new Error(`크기 이상 (${buf.byteLength})`);
+  const prevUpdating = window.__kirafanUpdating;
+  window.__kirafanUpdating = true; // bypass Cache/disk fetch hook → network/official
+  try {
+    for (const url of ordered) {
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await res.arrayBuffer();
+        if (info?.size && buf.byteLength && Math.abs(buf.byteLength - info.size) > info.size * 0.5) {
+          // clearly wrong payload (HTML error page etc.)
+          throw new Error(`크기 이상 (${buf.byteLength})`);
+        }
+        return buf;
+      } catch (err) {
+        lastErr = err;
       }
-      return buf;
-    } catch (err) {
-      lastErr = err;
     }
+  } finally {
+    window.__kirafanUpdating = prevUpdating;
   }
   throw lastErr || new Error("다운로드 실패");
+}
+
+/**
+ * PvP: load official JSON (remote first), never Cache Storage / exe data folder / localhost disk mods.
+ * `relPath` like "data/scripts.json" or lang pack path from engineDataUrl().
+ */
+export async function fetchOfficialJson(relPath) {
+  const path = normalizeRel(String(relPath || "").replace(/^\//, ""));
+  const urls = [];
+  if (path.startsWith("data/")) {
+    const rest = path.replace(/^data\//, "");
+    const base = String(UPDATE_BASE || REPOS.data || "").replace(/\/$/, "");
+    if (base) urls.push(bustRemoteCache(`${base}/data/${rest}`));
+    urls.push(bustRemoteCache(
+      `https://cdn.jsdelivr.net/gh/bcnsrui/KirafanTCG@main/web/data/${rest}`,
+    ));
+  }
+  // Deployed site copy (hook bypassed → network, not Cache Storage)
+  urls.push(path);
+  let lastErr = null;
+  const prevUpdating = window.__kirafanUpdating;
+  window.__kirafanUpdating = true;
+  try {
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+  } finally {
+    window.__kirafanUpdating = prevUpdating;
+  }
+  throw lastErr || new Error(`${path}: 공식 데이터 로드 실패`);
 }
 
 /** True when the window is already served from the on-disk shell overlay. */
@@ -678,10 +755,25 @@ export async function ensureServiceWorker() {
   if (isTauri()) return null; // WebView2 + custom protocol: SW optional
   if (!("serviceWorker" in navigator)) return null;
   // ?v= bumps the script URL so browsers pick up CACHE_NAME changes
-  const reg = await navigator.serviceWorker.register("./sw.js?v=7", { scope: "./" });
-  await navigator.serviceWorker.ready;
-  if (reg.waiting) reg.waiting.postMessage?.({ type: "SKIP_WAITING" });
-  return reg;
+  const register = async () => {
+    const reg = await navigator.serviceWorker.register("./sw.js?v=8", { scope: "./" });
+    // ready can hang after Clear site data / broken SW — never block boot on it
+    await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((resolve) => setTimeout(resolve, 2500)),
+    ]);
+    if (reg.waiting) reg.waiting.postMessage?.({ type: "SKIP_WAITING" });
+    return reg;
+  };
+  try {
+    return await Promise.race([
+      register(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("SW timeout")), 4000)),
+    ]);
+  } catch (err) {
+    console.warn("[SW]", err?.message || err);
+    return null;
+  }
 }
 
 export async function fetchData(relPath, init) {

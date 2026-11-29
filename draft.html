@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="/favicon.ico?v=3" sizes="any">
+  <link rel="icon" type="image/png" href="/favicon.png?v=3">
+  <link rel="apple-touch-icon" href="/favicon.png?v=3">
+  <title data-i18n="draft.title">픽밴 - 키라라 판타지아 카드게임</title>
+  <link rel="stylesheet" href="css/style.css?v=w9">
+  <link rel="stylesheet" href="css/deck.css?v=65">
+  <link rel="stylesheet" href="css/draft.css?v=67">
+</head>
+<body class="window-theme window-theme-fill draft-body">
+  <div id="background" class="draft-bg" aria-hidden="true"></div>
+
+  <section class="draft-page" aria-label="Draft">
+    <aside class="draft-side">
+      <img id="preview" class="preview" alt="" src="">
+      <div class="tabs">
+        <button type="button" class="tab active" data-tab="info" data-i18n="common.cardInfo">카드 정보</button>
+        <button type="button" class="tab" data-tab="chat" id="tab-chat" data-i18n="game.tabChat">채팅</button>
+        <button type="button" class="tab" data-tab="settings" data-i18n="game.settings">설정</button>
+        <span class="text-size">
+          <button class="size-button" id="text-smaller" type="button" data-i18n="common.textSizeMinus" data-i18n-title="common.textSmaller" title="글자 작게">가-</button>
+          <span id="text-size-value"></span>
+          <button class="size-button" id="text-bigger" type="button" data-i18n="common.textSizePlus" data-i18n-title="common.textBigger" title="글자 크게">가+</button>
+        </span>
+      </div>
+      <div class="tab-page card-info panel" id="card-info" data-page="info"></div>
+      <div class="tab-page panel feed chat" id="chat-feed" data-page="chat" hidden>
+        <ol id="draft-chat"></ol>
+        <input id="chat-input" class="field" maxlength="120" data-i18n-placeholder="game.chatPlaceholder" placeholder="메시지를 입력하고 Enter">
+      </div>
+      <div class="tab-page panel settings" data-page="settings" hidden>
+        <p data-i18n="game.sound">사운드</p>
+        <label class="volume">
+          <span data-i18n="common.creamateVoice">크리에메이트 보이스</span>
+          <input type="range" id="volume-voice" min="0" max="100" step="5">
+          <b id="volume-voice-value"></b>
+        </label>
+        <label class="volume">
+          <span data-i18n="common.sfx">효과음</span>
+          <input type="range" id="volume-sfx" min="0" max="100" step="5">
+          <b id="volume-sfx-value"></b>
+        </label>
+        <label class="volume">
+          <span data-i18n="common.bgm">배경음</span>
+          <input type="range" id="volume-bgm" min="0" max="100" step="5">
+          <b id="volume-bgm-value"></b>
+        </label>
+        <p data-i18n="common.language">언어 설정</p>
+        <div class="settings-lang" id="settings-lang" role="group" data-i18n-aria="common.language" aria-label="언어 설정">
+          <button type="button" class="settings-lang-btn" data-lang="ko" data-i18n-title="lang.ko" data-i18n-aria="lang.ko" title="한국어" aria-label="한국어">
+            <img src="assets/ui/flag-ko.svg" alt="">
+          </button>
+          <button type="button" class="settings-lang-btn" data-lang="ja" data-i18n-title="lang.ja" data-i18n-aria="lang.ja" title="日本語" aria-label="日本語">
+            <img src="assets/ui/flag-jp.svg" alt="">
+          </button>
+          <button type="button" class="settings-lang-btn" data-lang="en" data-i18n-title="lang.en" data-i18n-aria="lang.en" title="English" aria-label="English">
+            <img src="assets/ui/flag-us.svg" alt="">
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="draft-center">
+      <main class="draft-pool-wrap panel" id="draft-pool-wrap">
+        <div class="draft-status-row">
+          <p class="draft-timer" id="draft-timer-left">—</p>
+          <div class="draft-status-mid">
+            <p class="draft-status-desc" id="selected-name">—</p>
+            <button class="menu-button primary draft-lock-btn" type="button" id="draft-lock" data-i18n="draft.lock" data-i18n-title="draft.lockHint" title="우클릭으로도 확정">확정</button>
+          </div>
+          <p class="draft-timer" id="draft-timer-right">—</p>
+        </div>
+        <div class="draft-pool" id="draft-pool"></div>
+      </main>
+
+      <footer class="draft-bottom panel" id="draft-bottom">
+        <div class="draft-trays" id="draft-trays">
+          <div class="draft-tray draft-tray--blue">
+            <strong class="draft-tray-name" id="tray-name-blue">—</strong>
+            <div class="draft-tray-line">
+              <div class="draft-slot-group draft-slot-group--ban">
+                <span class="draft-slot-label" data-i18n="draft.bans">밴</span>
+                <div class="draft-ban-slots" id="bans-blue"></div>
+              </div>
+              <div class="draft-slot-group draft-slot-group--pick">
+                <span class="draft-slot-label" data-i18n="draft.picks">픽</span>
+                <div class="draft-pick-slots" id="picks-blue"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="draft-tray draft-tray--red">
+            <button class="menu-button small draft-leave-btn" type="button" id="draft-leave" data-i18n="draft.leave">나가기</button>
+            <strong class="draft-tray-name" id="tray-name-red">—</strong>
+            <div class="draft-tray-line">
+              <div class="draft-slot-group draft-slot-group--ban">
+                <span class="draft-slot-label" data-i18n="draft.bans">밴</span>
+                <div class="draft-ban-slots" id="bans-red"></div>
+              </div>
+              <div class="draft-slot-group draft-slot-group--pick">
+                <span class="draft-slot-label" data-i18n="draft.picks">픽</span>
+                <div class="draft-pick-slots" id="picks-red"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+      <!-- 밴픽 종료 후: 선택 크리에메이트 + 전체 풀 -->
+      <div class="draft-deckedit" id="draft-deckedit" hidden>
+        <div class="draft-deckedit-top">
+          <div class="draft-selected panel" id="draft-selected-panel">
+            <div class="draft-selected-body">
+              <div class="draft-summoner-wrap" id="draft-summoner-wrap">
+                <button type="button" class="draft-summoner-slot is-empty" id="draft-summoner-slot" aria-expanded="false" data-i18n-title="deck.summoner" title="소환사 카드"></button>
+                <div class="draft-summoner-picker" id="draft-summoner-picker" hidden></div>
+              </div>
+              <div class="draft-selected-grid" id="draft-selected-grid"></div>
+            </div>
+          </div>
+          <div class="draft-deck-status panel" id="draft-deck-status">
+            <div class="draft-deck-status-text">
+              <p class="draft-deck-status-line" id="draft-deck-status-main">—</p>
+              <p class="draft-deck-status-line" id="draft-deck-status-opp">—</p>
+            </div>
+            <div class="draft-deck-status-cards">
+              <div class="draft-deck-status-row">
+                <span class="draft-deck-status-label" data-i18n="draft.bans">밴</span>
+                <div class="draft-deck-status-slots" id="draft-deck-status-bans"></div>
+              </div>
+              <div class="draft-deck-status-row">
+                <span class="draft-deck-status-label draft-deck-status-label--stack" data-i18n-html="draft.oppPicksStacked">상대<br>픽</span>
+                <div class="draft-deck-status-slots" id="draft-deck-status-picks"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="draft-deckedit-pool panel">
+          <div class="draft-deckbuild-hint-row">
+            <p class="draft-deckbuild-hint draft-deckbuild-count">
+              <span data-i18n="deck.mainCountLabel">덱 장수:</span>
+              <b id="draft-main-count">0</b>
+              <span id="draft-class-counts"></span>
+            </p>
+            <button class="menu-button primary draft-deckbuild-lock" type="button" id="draft-deckbuild-lock" data-i18n="draft.lock">확정</button>
+            <button class="menu-button small draft-deckbuild-exit" type="button" id="draft-exit" data-i18n="draft.leave">나가기</button>
+          </div>
+          <div class="draft-deckbuild-grid" id="draft-deckbuild-grid"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="draft-done" class="draft-done" hidden>
+    <div class="draft-done-card panel">
+      <h2 data-i18n="draft.doneTitle">픽밴 완료</h2>
+      <p data-i18n="draft.doneBody">배틀 크리에메이트 픽밴이 끝났습니다. 서포트·소환사 구성은 이어서 구현합니다.</p>
+      <button class="menu-button primary" type="button" id="draft-done-ok" data-i18n="draft.backRoom">방으로 돌아가기</button>
+    </div>
+  </div>
+
+  <div id="draft-coin" class="draft-coin" hidden>
+    <div class="draft-coin-card panel">
+      <img id="draft-coin-img" class="draft-coin-img" alt="" src="">
+      <h2 id="draft-coin-title"></h2>
+      <p id="draft-coin-body"></p>
+      <div class="draft-coin-actions" id="draft-coin-actions"></div>
+    </div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/draft.js?v=arena1"></script>
+  <script type="module" src="js/presence.js?v=1"></script>
+</body>
+</html>

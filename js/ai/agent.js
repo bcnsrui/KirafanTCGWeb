@@ -19,7 +19,6 @@ import { viewOf, cardTuple } from "./view.js";
 const MSG = { idle: MSG_SELECT_IDLECMD, battle: MSG_SELECT_BATTLECMD, chain: MSG_SELECT_CHAIN, cards: MSG_SELECT_CARD,
   yesno: MSG_SELECT_YESNO, effectyn: MSG_SELECT_EFFECTYN, number: MSG_ANNOUNCE_NUMBER };
 // the windows the other player is asked in even with nothing to use (flow.js: alwaysAsk, respond)
-const HIDDEN_WINDOWS = new Set(["battleStart", "attack", "battleEnd", "respond"]);
 const DOTTE_DESCS = [sid(10050113, 4), sid(10050113, 5), sid(10050111, 5)];
 const INTENT_DECISIONS = 6;   // decisions a planned heal after its cleanse waits for at most
 
@@ -172,11 +171,7 @@ export async function modelPlayer({ level = 4, delay = 0, rng = Math.random, log
         });
       }
       const value = answer(duel, d);
-      const passing = d.type === "chain" && d.options[value]?.kind === K_CHAIN_PASS;
-      // a pass where the other player waits on this answer takes a moment too (passing at once would tell that
-      // there was no support to use); any other pass is at once
-      const ms = !delay ? 0 : !passing ? delay : HIDDEN_WINDOWS.has(d.window) ? delay * (0.6 + rng() * 1.4) : 0;
-      if (ms) await wait(ms);
+      if (delay) await wait(delay);
       return value;
     },
   };

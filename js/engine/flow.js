@@ -1,7 +1,7 @@
 /* The game's flow: events and the effects they start, chains, the windows where players may act, the turn
  * (draw, standby, main, battle, end) and the battle. The order follows ocgcore's, so the questions the
  * players get (`ask`) come as they do in EDOPro. */
-import { Duel, START_HAND } from "./duel.js?v=standby2";
+import { Duel, START_HAND } from "./duel.js?v=startHand0";
 
 /** option kinds: the numbers of the learning AI's kirafan_ai.core.messages (K_*) */
 export const K = {
@@ -448,11 +448,19 @@ Object.assign(Duel.prototype, {
     return false;
   },
 
+  /** Pick which overlapping effect resolves first (askOrder). Falls back to index 0. */
+  async pickOrdered(p, list) {
+    if (list.length <= 1) return list[0];
+    const oi = Number(await this.askOrder(p, list.map((x) => x.effect)));
+    return list[Number.isInteger(oi) && oi >= 0 && oi < list.length ? oi : 0];
+  },
+
   /** the waiting trigger effects as new chains (the turn player's first). Summoner / battle-end rule
-   *  effects go first with no ask; askOrder only when two or more creamate non-continuous triggers overlap.
-   *  Continuous creamate phase effects keep registration order (no order dialog). */
+   *  effects go first with no ask; askOrder when two or more creamate effects overlap
+   *  (incl. continuous 배틀 페이즈 개시시 buffs). Other continuous phase effects keep registration order. */
   async processTriggers() {
     const C = this.C;
+    const battleStart = C.EVENT_PHASE + C.PHASE_BATTLE_START;
     while (this.triggers.length && !this.over) {
       const pending = this.triggers.splice(0);
       const usable = (t) => t.effect.registered && this.countOk(t.effect) && (t.continuous
@@ -471,19 +479,25 @@ Object.assign(Duel.prototype, {
           else {
             const continuous = rest.filter((x) => x.continuous).sort((a, b) => a.effect.id - b.effect.id);
             const triggers = rest.filter((x) => !x.continuous);
-            if (continuous.length) t = continuous[0];
-            else if (triggers.length > 1) {
-              const oi = Number(await this.askOrder(p, triggers.map((x) => x.effect)));
-              t = triggers[Number.isInteger(oi) && oi >= 0 && oi < triggers.length ? oi : 0];
+            if (continuous.length) {
+              // 배틀 페이즈 개시시 크리에메이트 효과가 2개 이상이면 순서 선택
+              const orderable = continuous.length > 1
+                && continuous.every((x) => x.effect.code === battleStart);
+              t = orderable ? await this.pickOrdered(p, continuous) : continuous[0];
+            } else if (triggers.length > 1) {
+              t = await this.pickOrdered(p, triggers);
             } else t = triggers[0] || ok[0];
           }
           mine = mine.filter((x) => x !== t);
           await this.processTrigger(t);
           // (as ocgcore's PhaseEvent: once a phase's continuous effect has run the players may start a chain
-          // before the next one - the attack counters are there, the next effect's attack up not yet. After the
-          // last one the phase's own window comes at once: not asked twice)
+          // before the next one - e.g. battle-end attack counters. After the last one the phase's own window
+          // comes at once: not asked twice)
+          // 배틀 페이즈 개시시: 턴 플레이어 크리에메이트 효과 사이·직후엔 카운터 없음.
+          // 비턴 카운터는 enterPhase 끝의 battleStart 윈도우에서만 (효과 전부 처리 후).
           const more = mine.some(usable) || (p === this.turnPlayer && pending.some((x) => x.player !== p && usable(x)));
-          if (t.continuous && more && this.phaseWindow && !this.over) {
+          if (t.continuous && more && this.phaseWindow && !this.over
+            && this.phaseWindow.reason !== "battleStart") {
             if (this.phaseWindow.aiOnly) await this.openAiWindow({ reason: this.phaseWindow.reason });
             else await this.openWindow({ reason: this.phaseWindow.reason });
             this.windowReason = this.phaseWindow.reason;

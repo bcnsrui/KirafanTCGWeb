@@ -117,6 +117,55 @@
   color: var(--text-dim);
 }
 
+/* 자동 페이즈 등 on/off — settings 맨 위 */
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.settings-toggle input {
+  appearance: none;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  flex: none;
+  border-radius: 999px;
+  background: rgba(80, 60, 50, 0.45);
+  border: 1px solid rgba(255, 248, 238, 0.28);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-toggle input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff8ee;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+
+.settings-toggle input:checked {
+  background: #c07848; /* same as .volume accent-color */
+  border-color: rgba(192, 120, 72, 0.7);
+}
+
+.settings-toggle input:checked::after {
+  transform: translateX(18px);
+}
+
 /* a volume: its name, the slider, the percentage */
 .volume {
   display: grid;
@@ -385,11 +434,16 @@
 
 .hand.me .card-face {
   cursor: pointer;
-  transition: transform 0.12s;
+  position: relative;
+  transform-origin: center bottom;
+  transition: transform 0.15s ease-out;
 }
 
-.hand.me .card-face:hover {
-  transform: translateY(-10%);
+.hand.me .card-face:hover,
+.hand.me .card-face.playable:hover,
+.hand.me .card-face.selectable:hover {
+  transform: translateY(-18%);
+  z-index: 8;
 }
 
 /* ---- a player's row: summoner | battle zone over support zone | piles ---- */
@@ -408,7 +462,14 @@
 }
 
 .side-row.op {
+  /* Mirror my field: piles (마을·돗테) left, summoner stand right */
+  flex-direction: row-reverse;
   border-color: rgba(120, 140, 255, 0.45);
+}
+
+.side-row.op .support-row {
+  /* Keep 알케미스트 next to piles (now on the left) */
+  flex-direction: row-reverse;
 }
 
 .side-row.me {
@@ -443,29 +504,255 @@
 
 /* the summoner and what its stats mean in this game */
 .summoner-box {
-  flex: 0 1 calc(var(--card-w) * 2.35);
+  position: relative;
+  /* Equal to .piles so mirrored op/me battle zones line up */
+  flex: 0 1 calc(var(--card-w) * 2.1 + 40px);
+  align-self: stretch;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: stretch;
-}
-
-.summoner-col {
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 0;
+  align-items: stretch;
+  justify-content: flex-start;
 }
 
-.summoner-foot > .name {
-  grid-column: 1 / -1;
-  font-size: 21px; /* 30px × 0.7 */
-  white-space: nowrap;
+/*
+ * Standing illust — click opens 성전 pile.
+ * --stand-scale 1: full art width visible (baseline check).
+ * --stand-scale <1 (e.g. 0.7): zoom in — crop left/right, keep top, enlarge character.
+ */
+.summoner-stand {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
   overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: left;
+}
+
+.summoner-stand.empty {
+  min-height: calc(var(--card-w) * 1.2);
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+}
+
+.summoner-stand img {
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Zoom unit: body + face scale together; sides clip when scale < 1.
+ * --stand-crop-top shifts art up so the top edge is clipped (Claire 5px). */
+.summoner-stand.has-stand .summoner-stand-art {
+  position: relative;
+  width: calc(100% / var(--stand-scale, 1));
+  aspect-ratio: var(--stand-ar, auto);
+  flex-shrink: 0;
+  margin-top: calc(var(--stand-crop-top, 0px) * -1);
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.55));
+}
+
+.summoner-stand.has-stand .stand-body {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: fill;
+}
+
+.summoner-stand.has-stand .stand-face {
+  position: absolute;
+  max-width: none;
+  object-fit: fill;
+}
+
+.summoner-stand.stand-fallback img {
+  width: auto;
+  max-width: 100%;
+  max-height: 100%;
+  height: auto;
+  object-fit: contain;
+  object-position: top center;
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  filter: none;
+}
+
+.summoner-stand.clickable {
+  cursor: pointer;
+}
+
+.summoner-stand.has-stand.clickable:hover .summoner-stand-art {
+  filter: drop-shadow(0 4px 16px rgba(110, 200, 255, 0.7)) brightness(1.06);
+}
+
+.summoner-stand.stand-fallback.clickable:hover img {
+  filter: brightness(1.06);
+  outline: 2px solid rgba(110, 200, 255, 0.85);
+  outline-offset: 2px;
+}
+
+/* One-line: 성전 레벨 / 성채석 한도 / 덱 — nickname height folded into icon+number */
+.summoner-statline {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 22px;
+  flex: none;
   min-width: 0;
+  overflow: hidden;
+}
+
+.summoner-statline > .stat {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 22px; /* labels 성전 레벨 / 성채석 한도 / 덱 (was 17) */
+}
+
+.summoner-statline > .stat b {
+  font-size: 35px;
+  line-height: 1.15;
+}
+
+/* deck used to force 28px elsewhere — keep all three equal here */
+.summoner-statline > .stat.deck b {
+  font-size: 35px;
+}
+
+.summoner-statline > .stat b .icon {
+  width: 35px;
+  height: 35px;
+}
+
+.summoner-statline > .truth {
+  flex: none;
+  align-self: center;
+  padding: 2px 10px;
+  border-radius: 3px;
+  background: rgba(160, 20, 40, 0.85);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Flight pads only — 성전 cards land here invisibly */
+.sanctuary-zone.sanctuary-flight-anchor {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  width: calc(var(--card-w) * 1.15);
+  height: calc(var(--card-w) * 0.95);
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border: none;
+  padding: 0;
+  background: transparent;
+}
+
+/* 드로우 페이즈: 패 → 성전+소환사 드롭존 (파란). 개막 4장은 드래그 미사용 */
+#my-row .summoner-box.drop-target-sanctuary {
+  border-radius: 6px;
+  outline: 2px solid rgba(110, 190, 255, 0.95);
+  outline-offset: 4px;
+  background: rgba(70, 150, 255, 0.18);
+  box-shadow:
+    0 0 0 6px rgba(120, 200, 255, 0.28),
+    0 0 18px 6px rgba(90, 170, 255, 0.4),
+    inset 0 0 22px rgba(100, 180, 255, 0.18);
+  transition: box-shadow 0.08s ease, outline-color 0.08s ease, background 0.08s ease;
+}
+#my-row .summoner-box.drop-target-sanctuary .sanctuary-zone {
+  border-color: transparent;
+  background: transparent;
+}
+#my-row .summoner-box.drop-hover-sanctuary {
+  outline-color: rgba(170, 230, 255, 0.98);
+  background: rgba(90, 180, 255, 0.3);
+  box-shadow:
+    0 0 0 7px rgba(150, 220, 255, 0.4),
+    0 0 24px 10px rgba(100, 190, 255, 0.5),
+    inset 0 0 28px rgba(140, 210, 255, 0.28);
+}
+
+/* 스탠바이: 패/배틀 → 돗테오키(+마을) 드롭존 (주황) */
+#my-row .piles.drop-target-dotte {
+  border-radius: 6px;
+  outline: 2px solid rgba(255, 170, 70, 0.95);
+  outline-offset: 4px;
+  background: rgba(255, 150, 50, 0.16);
+  box-shadow:
+    0 0 0 6px rgba(255, 180, 80, 0.28),
+    0 0 18px 6px rgba(255, 140, 40, 0.4),
+    inset 0 0 22px rgba(255, 160, 60, 0.16);
+  transition: box-shadow 0.08s ease, outline-color 0.08s ease, background 0.08s ease;
+}
+#my-row .piles.drop-target-dotte .gauge,
+#my-row .piles.drop-target-dotte .village-pile {
+  border-color: transparent;
+  background: transparent;
+}
+#my-row .piles.drop-hover-dotte {
+  outline-color: rgba(255, 210, 120, 0.98);
+  background: rgba(255, 180, 70, 0.28);
+  box-shadow:
+    0 0 0 7px rgba(255, 200, 100, 0.4),
+    0 0 24px 10px rgba(255, 160, 50, 0.5),
+    inset 0 0 28px rgba(255, 190, 90, 0.28);
+}
+
+body.pick-zone-dragging {
+  cursor: grabbing;
+}
+body.pick-zone-dragging .card-face.selectable {
+  cursor: grabbing;
+}
+
+.hand-summon-ghost {
+  position: fixed;
+  z-index: 10000;
+  margin: 0;
+  padding: 0;
+  pointer-events: none !important;
+  transform: translate(-50%, -50%) rotate(-4deg);
+  opacity: 1;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.55),
+    0 0 0 2px rgba(255, 220, 120, 0.85);
+  filter: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+.hand-summon-ghost img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none !important;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+.hand.me .card-face.hand-summon-source {
+  opacity: 0.28;
+  outline-color: rgba(242, 208, 96, 0.35);
+  transform: none !important;
+  filter: grayscale(0.35);
+}
+.hand.me .card-face.playable,
+.hand.me .card-face.playable img {
+  -webkit-user-drag: none;
+  user-select: none;
+  touch-action: none;
 }
 
 /* under 성채석 한도 in 진실의 손의 시간 */
@@ -476,10 +763,6 @@
   background: rgba(160, 20, 40, 0.85);
   font-size: 17px; /* ~1.3× of 13px */
   white-space: nowrap;
-}
-
-.summoner-col .summoner-face {
-  width: 100%;
 }
 
 /* Sanctuary above the summoner: 2 face-up lanes */
@@ -568,19 +851,6 @@
   width: var(--sanct-w);
   height: 100%;
   box-shadow: 1px 1px 3px rgba(0, 0, 0, 0.55);
-}
-
-.summoner-foot {
-  display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  gap: 8px 10px;
-  align-items: center;
-}
-
-.summoner-foot .summoner-col,
-.summoner-foot .stats {
-  min-width: 0;
-  overflow: hidden;
 }
 
 .stats {
@@ -967,10 +1237,12 @@
   transform: translate(-50%, -50%) rotate(90deg);
 }
 
-/* 돗테오키 (top) → village face-up box (bottom, fills leftover height) */
+/* 돗테오키 (top) → village face-up box (bottom, fills leftover height).
+ * Same flex basis as .summoner-box so left/right columns match across mirrored rows.
+ * +40px = previous +20 and 양옆 10px씩 more spare width. */
 .piles {
   align-self: stretch;
-  flex: 0 1 min(calc(var(--card-w) * 2.5), 400px);
+  flex: 0 1 calc(var(--card-w) * 2.1 + 40px);
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -985,8 +1257,9 @@
 }
 
 .village-pile {
-  --sanct-w: calc(var(--card-w) * 0.55);
-  --sanct-gap: 3px;
+  /* Same card size as 돗테오키 .gauge */
+  --sanct-w: calc(var(--card-w) * 0.42);
+  --sanct-gap: 2px;
   position: relative;
   flex: 1 1 0;
   display: flex;
@@ -1036,12 +1309,35 @@
   box-shadow: 1px 1px 3px rgba(0, 0, 0, 0.55);
 }
 
-/* Always above village cards, fixed to pile center (same look as sanctuary) */
-.village-pile > .pile-art-mark {
+/* Always above village cards, fixed to pile center — nick / 마을 n stacked */
+.village-pile > .pile-art-mark.village-mark {
   left: 50%;
   top: 50%;
   z-index: 20;
   transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+  max-width: 90%;
+  box-sizing: border-box;
+}
+
+.village-mark-nick {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: inherit; /* same as 마을 n */
+  font-weight: bold;
+  color: #fff8ee;
+}
+
+.village-mark-count {
+  white-space: nowrap;
 }
 
 .pile {
@@ -1639,7 +1935,8 @@ button.pile:hover {
 }
 
 /* a summoner coming out before the duel */
-.summoner-box .card-face.entering {
+.summoner-box .card-face.entering,
+.summoner-box .summoner-stand.entering {
   animation: summoner-enter 0.9s ease-out;
 }
 
@@ -1704,16 +2001,18 @@ button.pile:hover {
 }
 
 /* ---- effect choice bars (support + battle creamate) ---- */
-.card-menu {
-  --ui-effect-bar: url("../assets/ui/EffectChoiceBar.png?v=5");
+.card-menu,
+.card-action-pins {
+  --ui-effect-bar: url("../assets/ui/EffectChoiceBar.png?v=10");
   --chip-total: 1;
+  --chip-w: 230px;
   position: absolute;
   z-index: 60;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  min-width: 280px;
-  max-width: 440px;
+  gap: 8px;
+  min-width: var(--chip-w);
+  max-width: 322px;
   padding: 0;
   margin: 0;
   background: transparent !important;
@@ -1726,31 +2025,84 @@ button.pile:hover {
   filter: none !important;
 }
 
+.card-action-pins {
+  z-index: 60;
+  pointer-events: auto;
+}
+
+.card-action-pins .menu-button.effect-chip {
+  opacity: 1;
+}
+
 .card-menu[hidden] {
   display: none !important;
 }
 
+/* 패 호버 선택창: 칩·글자 약간 크게 */
+#card-menu.hand-menu {
+  --chip-w: 299px;
+  gap: 10px;
+  max-width: 419px;
+}
+
+#card-menu.hand-menu .menu-button.effect-chip,
+.window-theme #card-menu.hand-menu .menu-button.effect-chip,
+.window-theme #card-menu.hand-menu .menu-button.small.effect-chip {
+  height: 62px;
+  min-height: 62px;
+  padding: 0 18px 0 66px;
+  font-size: 25px;
+}
+
+#card-menu.hand-menu .effect-chip .effect-chip-icon {
+  left: 10px;
+  width: 44px;
+  height: 44px;
+}
+
+/* 패 호버: 선택지 즉시 전부 표시 (순차 딜레이 없음) */
+.window-theme #card-menu.hand-menu .menu-button.effect-chip,
+.window-theme #card-menu.hand-menu .menu-button.small.effect-chip,
+#card-menu.hand-menu .menu-button.effect-chip,
+#card-menu.hand-menu .menu-button.small.effect-chip {
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
 .window-theme #card-menu .menu-button.effect-chip,
 .window-theme #card-menu .menu-button.small.effect-chip,
-#card-menu .menu-button.effect-chip {
+.window-theme .card-action-pins .menu-button.effect-chip,
+.window-theme .card-action-pins .menu-button.small.effect-chip,
+#card-menu .menu-button.effect-chip,
+.card-action-pins .menu-button.effect-chip {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 100%;
-  min-width: 280px;
+  width: var(--chip-w);
+  min-width: var(--chip-w);
+  max-width: var(--chip-w);
   height: 48px;
   min-height: 48px;
-  padding: 0 18px 0 56px; /* leave room for left circle */
+  padding: 0 14px 0 51px; /* leave room for left circle icon */
   border: none !important;
   border-image: none !important;
-  /* tint gray bar with --chip; mask keeps silhouette; multiply keeps left circle */
   background-color: var(--chip, #f0e08a);
-  background-image: var(--ui-effect-bar);
+  background-image:
+    linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.85) 0%,
+      rgba(255, 255, 255, 0.38) 34%,
+      rgba(255, 255, 255, 0.06) 52%,
+      rgba(0, 0, 0, 0.24) 100%
+    ),
+    var(--ui-effect-bar);
   background-size: 100% 100%;
   background-repeat: no-repeat;
   background-position: center;
-  background-blend-mode: multiply;
+  background-blend-mode: soft-light, multiply;
   -webkit-mask-image: var(--ui-effect-bar);
   mask-image: var(--ui-effect-bar);
   -webkit-mask-size: 100% 100%;
@@ -1760,11 +2112,13 @@ button.pile:hover {
   -webkit-mask-position: center;
   mask-position: center;
   outline: none;
-  box-shadow: none !important;
+  box-shadow:
+    inset 2px 2px 4px rgba(255, 255, 255, 0.65),
+    inset -2px -2px 4px rgba(0, 0, 0, 0.26) !important;
   filter: none !important;
   clip-path: none;
   color: #1a100c;
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 700;
   line-height: 1.2;
   text-align: center;
@@ -1774,8 +2128,28 @@ button.pile:hover {
   opacity: 0;
 }
 
+/* 선택창 왼쪽 원 안 효과 아이콘 */
+#card-menu .effect-chip .effect-chip-icon,
+.card-action-pins .effect-chip .effect-chip-icon {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  object-fit: contain;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 2;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+}
+
 /* bottom → top reveal — no rotate/scale so text stays undistorted */
-#card-menu.flip-in .effect-chip {
+#card-menu.flip-in .effect-chip,
+.card-action-pins.flip-in .effect-chip {
   animation: effect-chip-flip 0.28s ease-out both;
   animation-delay: calc((var(--chip-total) - var(--chip-i) - 1) * 72ms);
 }
@@ -1792,45 +2166,76 @@ button.pile:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #card-menu.flip-in .effect-chip {
+  #card-menu.flip-in .effect-chip,
+  .card-action-pins.flip-in .effect-chip {
     animation: none;
     opacity: 1;
     transform: none;
   }
 }
 
-/* 원색을 한 단계 연하게 — 효과 텍스트 종류별 */
+/* 원색을 한 단계 연하게 — 2시간 전 확정 톤 */
 .window-theme #card-menu .menu-button.effect-chip--summon,
-#card-menu .menu-button.effect-chip--summon { --chip: #ffb35a; }      /* 배틀 존 소환 연주황 */
+.window-theme .card-action-pins .menu-button.effect-chip--summon,
+#card-menu .menu-button.effect-chip--summon,
+.card-action-pins .menu-button.effect-chip--summon { --chip: #ffb35a; }      /* 배틀 존 소환 연주황 */
 .window-theme #card-menu .menu-button.effect-chip--heal-single,
-#card-menu .menu-button.effect-chip--heal-single { --chip: #8adf66; } /* 단일 회복 연두 */
+.window-theme .card-action-pins .menu-button.effect-chip--heal-single,
+#card-menu .menu-button.effect-chip--heal-single,
+.card-action-pins .menu-button.effect-chip--heal-single { --chip: #8adf66; } /* 단일 회복 연두 */
 .window-theme #card-menu .menu-button.effect-chip--heal-aoe,
-#card-menu .menu-button.effect-chip--heal-aoe { --chip: #ff8fb3; }    /* 광역 회복 연분홍 */
+.window-theme .card-action-pins .menu-button.effect-chip--heal-aoe,
+#card-menu .menu-button.effect-chip--heal-aoe,
+.card-action-pins .menu-button.effect-chip--heal-aoe { --chip: #ff8fb3; }    /* 광역 회복 연분홍 */
 .window-theme #card-menu .menu-button.effect-chip--gauge,
-#card-menu .menu-button.effect-chip--gauge { --chip: #d4a06a; }       /* 돗테오키 게이지 ± 연갈색 */
+.window-theme .card-action-pins .menu-button.effect-chip--gauge,
+#card-menu .menu-button.effect-chip--gauge,
+.card-action-pins .menu-button.effect-chip--gauge { --chip: #d4a06a; }       /* 돗테오키 게이지 ± 연갈색 */
 .window-theme #card-menu .menu-button.effect-chip--draw,
-#card-menu .menu-button.effect-chip--draw { --chip: #6bbcf5; }        /* 드로우 하늘색 */
+.window-theme .card-action-pins .menu-button.effect-chip--draw,
+#card-menu .menu-button.effect-chip--draw,
+.card-action-pins .menu-button.effect-chip--draw { --chip: #6bbcf5; }        /* 드로우 하늘색 */
 .window-theme #card-menu .menu-button.effect-chip--status,
-#card-menu .menu-button.effect-chip--status { --chip: #b88aff; }      /* 상태이상 연보라 */
+.window-theme .card-action-pins .menu-button.effect-chip--status,
+#card-menu .menu-button.effect-chip--status,
+.card-action-pins .menu-button.effect-chip--status { --chip: #b88aff; }      /* 상태이상 연보라 */
 .window-theme #card-menu .menu-button.effect-chip--atk,
-#card-menu .menu-button.effect-chip--atk { --chip: #f36f6f; }         /* 공격력 증가 연빨강 */
+.window-theme .card-action-pins .menu-button.effect-chip--atk,
+#card-menu .menu-button.effect-chip--atk,
+.card-action-pins .menu-button.effect-chip--atk { --chip: #f36f6f; }         /* 공격력 증가 연빨강 */
 .window-theme #card-menu .menu-button.effect-chip--other,
-#card-menu .menu-button.effect-chip--other { --chip: #ffe14a; }       /* 그외 노랑 */
+.window-theme .card-action-pins .menu-button.effect-chip--other,
+#card-menu .menu-button.effect-chip--other,
+.card-action-pins .menu-button.effect-chip--other { --chip: #ffe14a; }       /* 그외 노랑 */
 .window-theme #card-menu .menu-button.effect-chip--attack,
-#card-menu .menu-button.effect-chip--attack { --chip: #6bbcf5; }      /* 통상공격 하늘색 */
+.window-theme .card-action-pins .menu-button.effect-chip--attack,
+#card-menu .menu-button.effect-chip--attack,
+.card-action-pins .menu-button.effect-chip--attack { --chip: #6bbcf5; }      /* 통상공격 하늘색 */
 .window-theme #card-menu .menu-button.effect-chip--totteoki,
-#card-menu .menu-button.effect-chip--totteoki { --chip: #f36f6f; }    /* 돗테오키 효과 연빨강 */
+.window-theme .card-action-pins .menu-button.effect-chip--totteoki,
+#card-menu .menu-button.effect-chip--totteoki,
+.card-action-pins .menu-button.effect-chip--totteoki { --chip: #f36f6f; }    /* 돗테오키 연빨강 */
+.window-theme #card-menu .menu-button.effect-chip--swap,
+.window-theme .card-action-pins .menu-button.effect-chip--swap,
+#card-menu .menu-button.effect-chip--swap,
+.card-action-pins .menu-button.effect-chip--swap { --chip: #6bbcf5; }       /* 교대 = 드로우 하늘색 */
 
 .window-theme #card-menu .menu-button.effect-chip:hover,
 .window-theme #card-menu .menu-button.effect-chip:focus-visible,
+.window-theme .card-action-pins .menu-button.effect-chip:hover,
+.window-theme .card-action-pins .menu-button.effect-chip:focus-visible,
 #card-menu .menu-button.effect-chip:hover,
-#card-menu .menu-button.effect-chip:focus-visible {
+#card-menu .menu-button.effect-chip:focus-visible,
+.card-action-pins .menu-button.effect-chip:hover,
+.card-action-pins .menu-button.effect-chip:focus-visible {
   filter: brightness(1.07) !important;
   outline: none;
 }
 
 .window-theme #card-menu .menu-button.effect-chip:active,
-#card-menu .menu-button.effect-chip:active {
+.window-theme .card-action-pins .menu-button.effect-chip:active,
+#card-menu .menu-button.effect-chip:active,
+.card-action-pins .menu-button.effect-chip:active {
   filter: brightness(0.94) !important;
 }
 
@@ -1841,9 +2246,7 @@ button.pile:hover {
   box-shadow: 0 0 14px rgba(242, 208, 96, 0.75);
 }
 
-.hand.me .card-face.playable {
-  transform: translateY(-8%);
-}
+/* 패 playable은 호버 시에만 들뜸 (.hand.me .card-face.playable:hover) */
 
 /* picking cards where they are: the ones that can be picked glow, the picked ones rise with their mark */
 .select-bar {
@@ -1883,18 +2286,75 @@ button.pile:hover {
 
 /* border-image buttons can still paint if only the hidden attribute is set */
 #select-cancel[hidden],
-#choose-cancel[hidden] {
+#choose-cancel[hidden],
+#select-ok[hidden],
+#choose-ok[hidden] {
   display: none !important;
 }
 
+/* 대상 지정: 평소엔 칠하지 않고, 호버 시에만 빛(바깥만)
+   기본(경직·일반 픽) 주황 / 통상공격 하늘색(#6bbcf5) / 돗테오키 연빨강(#f36f6f) */
 .card-face.selectable {
   cursor: pointer;
-  outline: 3px solid rgba(160, 220, 255, 0.85);
-  outline-offset: 1px;
-  box-shadow: 0 0 12px rgba(160, 220, 255, 0.6);
+  outline: none;
+  box-shadow: none;
+  transition: outline-color 0.08s ease, box-shadow 0.08s ease;
+}
+
+.card-face.selectable:hover {
+  z-index: 6;
+  outline: 3px solid rgba(255, 180, 80, 0.98);
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 5px rgba(255, 170, 70, 0.28),
+    0 0 16px 4px rgba(255, 150, 50, 0.65),
+    0 0 28px 10px rgba(255, 140, 40, 0.45),
+    0 0 40px 16px rgba(255, 120, 30, 0.28);
+}
+
+.card-face.selectable[data-pick-kind="attack"]:hover {
+  outline-color: rgba(107, 188, 245, 0.98);
+  box-shadow:
+    0 0 0 5px rgba(107, 188, 245, 0.28),
+    0 0 16px 4px rgba(107, 188, 245, 0.65),
+    0 0 28px 10px rgba(90, 175, 240, 0.45),
+    0 0 40px 16px rgba(70, 160, 230, 0.28);
+}
+
+.card-face.selectable[data-pick-kind="totteoki"]:hover {
+  outline-color: rgba(243, 111, 111, 0.98);
+  box-shadow:
+    0 0 0 5px rgba(243, 111, 111, 0.28),
+    0 0 16px 4px rgba(243, 111, 111, 0.65),
+    0 0 28px 10px rgba(230, 90, 90, 0.45),
+    0 0 40px 16px rgba(210, 70, 70, 0.28);
+}
+
+/* 선택 중: 스탯/태그 클릭이 카드 픽을 가로채지 않게 */
+.slot:has(> .card-face.selectable) > .stat-bar,
+.slot:has(> .card-face.selectable) > .top-tags,
+.slot:has(> .card-face.selectable) > .tags,
+.slot:has(> .card-face.selectable) > .badge,
+.slot:has(> .card-face.selectable) > .level-tag,
+.slot:has(> .card-face.selectable) > .statuses {
+  pointer-events: none;
+}
+
+/* Lv/공격/HP 등은 .card-face 형제로 .slot에 붙음 → 호버 z-index보다 위로 */
+.slot:has(> .card-face.selectable:hover) > .stat-bar,
+.slot:has(> .card-face.selectable:hover) > .top-tags,
+.slot:has(> .card-face.selectable:hover) > .tags,
+.slot:has(> .card-face.selectable:hover) > .badge,
+.slot:has(> .card-face.selectable:hover) > .level-tag {
+  z-index: 8;
 }
 
 .card-face.picked {
+  outline: 3px solid #f2d060;
+  box-shadow: 0 0 16px rgba(242, 208, 96, 0.8);
+}
+
+.card-face.picked:hover {
   outline: 3px solid #f2d060;
   box-shadow: 0 0 16px rgba(242, 208, 96, 0.8);
 }

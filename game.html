@@ -9,7 +9,7 @@
   <title data-i18n="app.title">대전 - 키라라 판타지아 카드게임</title>
   <link rel="stylesheet" href="css/style.css?v=w28">
   <link rel="stylesheet" href="css/deck.css?v=48">
-  <link rel="stylesheet" href="css/game.css?v=resultScrim1">
+  <link rel="stylesheet" href="css/game.css?v=autoPhase2">
 </head>
 <body class="window-theme window-theme-fill">
   <div id="duel-background" aria-hidden="true"></div>
@@ -38,11 +38,20 @@
         <input id="chat-input" class="field" maxlength="120" data-i18n-placeholder="game.chatPlaceholder" placeholder="메시지를 입력하고 Enter">
       </div>
       <div class="tab-page panel settings" data-page="settings" hidden>
+        <label class="settings-toggle">
+          <span data-i18n="game.autoPhaseSkip">자동으로 페이즈 넘김</span>
+          <input type="checkbox" id="auto-phase" role="switch" checked>
+        </label>
         <p data-i18n="game.sound">사운드</p>
         <label class="volume">
-          <span data-i18n="common.sfx">효과음</span>
+          <span data-i18n="common.creamateVoice">크리에메이트 보이스</span>
           <input type="range" id="volume-voice" min="0" max="100" step="5">
           <b id="volume-voice-value"></b>
+        </label>
+        <label class="volume">
+          <span data-i18n="common.sfx">효과음</span>
+          <input type="range" id="volume-sfx" min="0" max="100" step="5">
+          <b id="volume-sfx-value"></b>
         </label>
         <label class="volume">
           <span data-i18n="common.bgm">배경음</span>
@@ -93,7 +102,7 @@
     <!-- right: fixed-ratio field scaled to fit; left column stays fluid -->
     <div class="board-shell">
     <section class="board" id="board">
-      <button class="menu-button small surrender" id="surrender" data-i18n="duel.surrender">항복하고 나가기</button>
+      <button class="menu-button small surrender" id="surrender" data-i18n="duel.surrender">항복하기</button>
       <div class="hand op" id="op-hand"></div>
       <div class="side-row op" id="op-row"></div>
       <div class="center-bar">
@@ -167,7 +176,7 @@
   <!-- a creamate on its way from a hand to its place (playFlights) -->
   <div class="fly" id="fly" aria-hidden="true"></div>
 
-  <script type="module" src="js/game.js?v=dotteChip1"></script>
+  <script type="module" src="js/game.js?v=orderNameOnly2"></script>
   <script type="module" src="js/presence.js?v=1"></script>
 </body>
 </html>

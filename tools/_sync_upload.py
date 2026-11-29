@@ -28,6 +28,7 @@ SKIP_FILE_NAMES = {
 SKIP_REL_PREFIXES = (
     "data/ai/test/",
     "data/duels/",
+    "data/admin/",
     ".vercel/",
 )
 
@@ -97,15 +98,15 @@ def sync_data_to_tcg() -> int:
         rel_dir = os.path.relpath(dirpath, src).replace("\\", "/")
         if rel_dir == ".":
             rel_dir = ""
-        dirnames[:] = [d for d in dirnames if d not in ("test", "__pycache__")]
-        if rel_dir.startswith("ai/test") or rel_dir.startswith("duels"):
+        dirnames[:] = [d for d in dirnames if d not in ("test", "__pycache__", "admin")]
+        if rel_dir.startswith("ai/test") or rel_dir.startswith("duels") or rel_dir.startswith("admin"):
             dirnames[:] = []
             continue
         for name in filenames:
             if name in SKIP_FILE_NAMES or name.endswith(".sqlite"):
                 continue
             rel = f"{rel_dir}/{name}".lstrip("/") if rel_dir else name
-            if rel.startswith("ai/test/") or rel.startswith("duels/"):
+            if rel.startswith("ai/test/") or rel.startswith("duels/") or rel.startswith("admin/"):
                 continue
             s = src / rel
             d = dst / rel

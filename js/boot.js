@@ -11,7 +11,7 @@ import {
   manifestRevisionToken,
   metaGet,
   reloadToDiskShell,
-} from "./update.js?v=webIntegrity14";
+} from "./update.js?v=bootHang2";
 import { invoke, isTauri } from "./runtime.js";
 import {
   defaultDataPath,
@@ -202,7 +202,20 @@ export async function runBootSequence() {
   if (forceBoot) clearCheckedFlag();
 
   // Exe: sync KirafanTCGWeb shell (html/js/css) before data packs, then switch to disk overlay.
-  if (isTauri() && !designBoot && bootParam !== "demo") {
+  // Skip when www/.keep-local exists (local native-core / shell work must not be overwritten).
+  let keepLocalShell = false;
+  try {
+    keepLocalShell = localStorage.getItem("kirafan.keepLocalShell") === "1"
+      || new URLSearchParams(location.search).get("localshell") === "1";
+    if (!keepLocalShell) {
+      const probe = await fetch("./.keep-local", { cache: "no-store" });
+      if (probe.ok) keepLocalShell = true;
+    }
+  } catch { /* ignore */ }
+  if (keepLocalShell) {
+    try { localStorage.setItem("kirafan.keepLocalShell", "1"); } catch { /* ignore */ }
+  }
+  if (isTauri() && !designBoot && bootParam !== "demo" && !keepLocalShell) {
     document.documentElement.classList.remove("boot-skip");
     overlay?.classList.remove("hidden");
     if (overlay) overlay.hidden = false;
@@ -312,8 +325,36 @@ export async function runBootSequence() {
   startStatusDots(t("boot.checking"));
   $("boot-detail").textContent = "";
 
+  const finishOk = async (result) => {
+    setProgress(100);
+    const rev = result.revision || revisionFromMeta();
+    markCheckedThisSession(rev);
+    await new Promise((r) => setTimeout(r, 200));
+    hideBootUi();
+    return result;
+  };
+
+  // Hard watchdog: SW / GitHub / Cache Storage must never pin the home screen forever
+  const BOOT_WATCHDOG_MS = 12000;
+  let watchdogHit = false;
+  const watchdog = new Promise((resolve) => {
+    setTimeout(() => {
+      watchdogHit = true;
+      const prev = metaGet();
+      const rev = prev?.generatedAt ? `g:${prev.generatedAt}`
+        : prev?.count != null ? `c:${prev.count}` : "watchdog";
+      resolve({
+        status: "ok",
+        message: "부트 대기 시간 초과 — 기존/로컬 데이터로 진행",
+        revision: rev,
+        watchdog: true,
+      });
+    }, BOOT_WATCHDOG_MS);
+  });
+
   try {
-    const result = await checkAndApplyUpdates((info) => {
+    const updatePromise = checkAndApplyUpdates((info) => {
+      if (watchdogHit) return;
       if (info.status === "checking") {
         if (!statusDotsTimer) startStatusDots(t("boot.checking"));
         $("boot-detail").textContent = info.current || "";
@@ -344,15 +385,9 @@ export async function runBootSequence() {
         $("boot-status").textContent = info.message || "";
       }
     });
-    setProgress(100);
-    const rev = result.revision || revisionFromMeta();
+    const result = await Promise.race([updatePromise, watchdog]);
     const ok = result.status === "ok" || result.status === "offline";
-    if (ok) {
-      markCheckedThisSession(rev);
-      await new Promise((r) => setTimeout(r, 320));
-      hideBootUi();
-      return result;
-    }
+    if (ok) return finishOk(result);
     // Incomplete / error: stay on overlay — do not enter main menu
     stopStatusDots();
     $("boot-status").textContent = result.message || t("boot.fail");
@@ -360,7 +395,16 @@ export async function runBootSequence() {
     stopDots();
     return result;
   } catch (err) {
-    // Keep overlay visible so a failed first download is not a blank home screen.
+    // Prefer entering the menu with whatever data we have over a permanent boot wall
+    const prev = metaGet();
+    if (prev) {
+      console.warn("[boot]", err);
+      return finishOk({
+        status: "offline",
+        message: err.message || String(err),
+        revision: prev.generatedAt ? `g:${prev.generatedAt}` : `c:${prev.count}`,
+      });
+    }
     document.documentElement.classList.remove("boot-skip");
     overlay?.classList.remove("hidden");
     if (overlay) overlay.hidden = false;

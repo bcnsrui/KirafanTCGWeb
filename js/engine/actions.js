@@ -1,6 +1,6 @@
 /* What the Lua scripts do to cards (Duel.Draw, Duel.Remove, Duel.SpecialSummon ...): each moves cards through
  * Duel.move and raises the events ocgcore raises for that action, handled once the action is over. */
-import { Duel } from "./duel.js?v=standby2";
+import { Duel } from "./duel.js?v=startHand0";
 
 const list = (x) => (x ? (Array.isArray(x) ? x : [x]) : []);
 

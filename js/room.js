@@ -4,8 +4,9 @@ import { aiRecipeLabel, classCounts, deckProblems, loadAiDecks, loadCards, readL
 import { deleteRoom, fetchRooms, nickTakenInLobby, upsertRoom } from "./lobby-rooms.js";
 import { fetchPvpDuel } from "./pvp.js?v=awayNick1";
 import { saveMatch } from "./match-store.js";
-import { applyI18n, t } from "./ui-i18n.js?v=i18n47";
+import { applyI18n, t } from "./ui-i18n.js?v=i18n50";
 import { mediaUrl } from "./local-assets.js";
+import { createDraftState } from "./draft-state.js";
 
 function setPic(el, rel) {
   if (!el) return;
@@ -48,6 +49,8 @@ const spectators = [];
 const preGameSpectators = new Set();
 let spectating = false;
 let spectateAllowed = true;
+/** @type {"standard" | "draft"} */
+let roomMode = "standard";
 let gameStarted = false;
 let ready = false;
 /** @type {Set<string>} */
@@ -79,14 +82,28 @@ function spectatePolicySelect() {
   return document.getElementById("spectate-policy");
 }
 
+function roomModeSelect() {
+  return document.getElementById("room-mode");
+}
+
+function normalizeRoomMode(mode) {
+  return String(mode || "").toLowerCase() === "draft" ? "draft" : "standard";
+}
+
 function syncRoomHeaderControls() {
   const input = roomNameInput();
   const saveBtn = document.getElementById("save-room-name");
   const policy = spectatePolicySelect();
+  const mode = roomModeSelect();
   input.value = roomName;
   input.disabled = !isHost();
   saveBtn.disabled = !isHost();
   saveBtn.title = isHost() ? "" : t("room.hostOnlyRename");
+  if (mode) {
+    mode.value = roomMode;
+    mode.disabled = !isHost() || gameStarted;
+    mode.title = !isHost() ? t("room.hostOnlyMode") : (gameStarted ? t("room.modeLocked") : "");
+  }
   policy.value = spectateAllowed ? "allow" : "deny";
   policy.disabled = !isHost();
   policy.title = isHost() ? "" : t("room.hostOnlySpectate");
@@ -149,6 +166,7 @@ function buildLobbyPayload(status = lobbyStatus()) {
   return {
     id: roomId,
     banlist: "없음",
+    mode: roomMode,
     name: roomName,
     summoners: humans.length ? humans.join(", ") : host || me,
     host,
@@ -210,6 +228,7 @@ function applyRemoteRoom(remote, { join = false } = {}) {
   try {
     host = remote.host || host || me;
     if (remote.name) roomName = String(remote.name).slice(0, ROOM_NAME_MAX);
+    roomMode = normalizeRoomMode(remote.mode);
     spectateAllowed = remote.spectateAllowed !== false;
     gameStarted = remote.status === STATUS_PLAYING;
 
@@ -354,6 +373,25 @@ function setSpectatePolicy(allowed) {
   toast(allowed ? t("room.spectateAllowed") : t("room.spectateDenied"));
 }
 
+function setRoomMode(mode) {
+  if (!isHost()) {
+    toast(t("room.hostOnlyMode"));
+    syncRoomHeaderControls();
+    return;
+  }
+  if (gameStarted) {
+    toast(t("room.modeLocked"));
+    syncRoomHeaderControls();
+    return;
+  }
+  roomMode = normalizeRoomMode(mode);
+  renderDeck();
+  syncReadyButton();
+  syncLobbyRoom();
+  syncRoomHeaderControls();
+  toast(t("room.modeSaved", { mode: t(`room.mode.${roomMode}`) }));
+}
+
 function option(value, text) {
   const o = document.createElement("option");
   o.value = value;
@@ -404,9 +442,24 @@ function renderDeckStats(deck) {
   bar.hidden = false;
 }
 
+function isArenaMode() {
+  return roomMode === "draft";
+}
+
 function renderDeck() {
+  const preview = document.querySelector(".room-deck-preview");
   const summonerBox = document.getElementById("deck-summoner");
   const grid = document.getElementById("deck-grid");
+  preview?.classList.toggle("is-arena", isArenaMode());
+  if (isArenaMode()) {
+    summonerBox.replaceChildren();
+    renderDeckStats(null);
+    const note = document.createElement("p");
+    note.className = "room-deck-arena-note";
+    note.textContent = t("room.arenaPreview");
+    grid.replaceChildren(note);
+    return;
+  }
   const deck = selectedDeck();
   if (!deck) {
     summonerBox.replaceChildren();
@@ -456,17 +509,26 @@ function myDeckProblems() {
 function syncDeckSelectLock() {
   const mine = document.getElementById("deck-select");
   const aiDeck = document.getElementById("ai-deck-select");
-  const locked = ready || spectating;
+  const picks = document.querySelector(".room-deck-picks");
+  const arena = isArenaMode();
+  const locked = arena || ready || spectating;
   mine.disabled = locked;
   aiDeck.disabled = locked;
-  const why = spectating ? t("room.deckLockedSpectate") : ready ? t("room.deckLockedReady") : "";
+  picks?.classList.toggle("is-disabled", arena);
+  const why = arena
+    ? t("room.arenaDeckLocked")
+    : spectating
+      ? t("room.deckLockedSpectate")
+      : ready
+        ? t("room.deckLockedReady")
+        : "";
   mine.title = why;
   aiDeck.title = why;
 }
 
 function syncReadyButton() {
   const btn = document.getElementById("ready");
-  const problems = myDeckProblems();
+  const problems = isArenaMode() ? [] : myDeckProblems();
   const invalid = problems.length > 0;
   if (invalid && ready) {
     ready = false;
@@ -490,8 +552,8 @@ function syncMyDeckToLobby() {
 }
 
 function pickMine() {
-  if (ready || spectating) {
-    toast(ready ? t("room.deckLockedReady") : t("room.deckLockedSpectate"));
+  if (isArenaMode() || ready || spectating) {
+    toast(isArenaMode() ? t("room.arenaDeckLocked") : ready ? t("room.deckLockedReady") : t("room.deckLockedSpectate"));
     syncDeckSelectLock();
     return;
   }
@@ -502,8 +564,8 @@ function pickMine() {
 }
 
 function pickAi() {
-  if (ready || spectating) {
-    toast(ready ? t("room.deckLockedReady") : t("room.deckLockedSpectate"));
+  if (isArenaMode() || ready || spectating) {
+    toast(isArenaMode() ? t("room.arenaDeckLocked") : ready ? t("room.deckLockedReady") : t("room.deckLockedSpectate"));
     syncDeckSelectLock();
     return;
   }
@@ -539,6 +601,17 @@ function enterDuel(matchPayload, { spectate = false } = {}) {
   });
   if (payload.spectate) q.set("spectate", "1");
   location.href = `game.html?${q}`;
+}
+
+function enterDraft(matchPayload) {
+  if (enteringDuel || leavingRoom) return;
+  enteringDuel = true;
+  sessionStorage.setItem(ROOM_ID_STORE, String(matchPayload?.roomId || roomId));
+  const q = new URLSearchParams({
+    room: String(matchPayload?.roomId || roomId),
+    nick: me,
+  });
+  location.href = `draft.html?${q}`;
 }
 
 function matchForMe(remoteMatch) {
@@ -592,6 +665,12 @@ function matchForSpectator(remoteMatch) {
 
 function tryEnterPlayingMatch(remote) {
   if (!remote || remote.status !== STATUS_PLAYING || !remote.match || enteringDuel) return false;
+  if (remote.match.mode === "draft") {
+    if (spectating && !canJoinAsSpectator(me)) return false;
+    if (!spectating && seats[1] !== me && seats[2] !== me) return false;
+    enterDraft(remote.match);
+    return true;
+  }
   if (spectating) {
     if (!canJoinAsSpectator(me)) return false;
     const local = matchForSpectator(remote.match);
@@ -608,9 +687,64 @@ function tryEnterPlayingMatch(remote) {
   return false;
 }
 
+async function startArenaDraft() {
+  if (!isHost()) {
+    toast(t("room.hostOnlyStart"));
+    return;
+  }
+  if (!bothPlayersReady()) {
+    toast(t("room.needBothReadyToast"));
+    syncGuestChrome();
+    return;
+  }
+
+  try {
+    lobbyRoomsCache = await fetchRooms();
+    const remote = lobbyRoomsCache.find((r) => r.id === roomId);
+    if (remote) applyRemoteRoom(remote);
+  } catch { /* ignore */ }
+
+  const aiSlot = [...aiSeats.keys()][0];
+  let oppName = "";
+  let vsAi = false;
+  if (aiSlot) {
+    oppName = seats[aiSlot] || t("room.aiDeck");
+    vsAi = true;
+  } else {
+    oppName = humanOpponentName();
+    if (!oppName) {
+      toast(t("room.noOpponent"));
+      return;
+    }
+  }
+
+  const matchId = `${roomId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const draft = createDraftState({ host: me, opp: oppName, vsAi, matchId });
+  const remoteMatch = {
+    mode: "draft",
+    pvp: !vsAi,
+    vsAi,
+    roomId,
+    matchId,
+    host: me,
+    opp: oppName,
+    draft,
+  };
+  roomMatch = remoteMatch;
+  gameStarted = true;
+  preGameSpectators.clear();
+  for (const name of spectators) preGameSpectators.add(name);
+  await syncLobbyRoom(STATUS_PLAYING);
+  enterDraft(remoteMatch);
+}
+
 async function startDuel() {
   if (!isHost()) {
     toast(t("room.hostOnlyStart"));
+    return;
+  }
+  if (roomMode === "draft") {
+    await startArenaDraft();
     return;
   }
   if (!bothPlayersReady()) {
@@ -1029,15 +1163,17 @@ function toggleReady() {
     return;
   }
   if (!ready) {
-    const problems = myDeckProblems();
-    if (problems.length) {
-      toast(t("room.deckInvalidReady", { list: problems.join(" · ") }));
-      syncReadyButton();
-      return;
+    if (!isArenaMode()) {
+      const problems = myDeckProblems();
+      if (problems.length) {
+        toast(t("room.deckInvalidReady", { list: problems.join(" · ") }));
+        syncReadyButton();
+        return;
+      }
+      // 준비할 때 선택 덱을 반드시 방에 올려 둠
+      const pack = packSelectedDeck();
+      if (pack) playerDecks[me] = pack;
     }
-    // 준비할 때 선택 덱을 반드시 방에 올려 둠
-    const pack = packSelectedDeck();
-    if (pack) playerDecks[me] = pack;
   }
   ready = !ready;
   setPlayerReady(me, ready);
@@ -1067,6 +1203,7 @@ async function pollRoom() {
       kicked: [...kickedPlayers].sort(),
       ai: aiSnapshot(),
       name: roomName,
+      mode: roomMode,
       host,
       spectateAllowed,
       status: lobbyStatus(),
@@ -1086,12 +1223,15 @@ async function pollRoom() {
       kicked: [...kickedPlayers].sort(),
       ai: aiSnapshot(),
       name: roomName,
+      mode: roomMode,
       host,
       spectateAllowed,
       status: lobbyStatus(),
     });
     if (before !== after) {
       syncRoomHeaderControls();
+      renderDeck();
+      syncReadyButton();
       renderSeats();
       renderSpectators();
     }
@@ -1166,6 +1306,9 @@ document.getElementById("leave").addEventListener("click", () => {
 document.getElementById("save-room-name").addEventListener("click", saveRoomName);
 roomNameInput().addEventListener("keydown", (e) => {
   if (e.key === "Enter") saveRoomName();
+});
+roomModeSelect()?.addEventListener("change", () => {
+  setRoomMode(roomModeSelect().value);
 });
 spectatePolicySelect().addEventListener("change", () => {
   setSpectatePolicy(spectatePolicySelect().value === "allow");

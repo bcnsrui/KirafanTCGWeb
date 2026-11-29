@@ -1,6 +1,6 @@
 import { API_BASE, EXE_DOWNLOAD_URL, VERSION } from "./config.js";
 import { toast } from "./ui.js";
-import { runBootSequence } from "./boot.js?v=webIntegrity14";
+import { runBootSequence } from "./boot.js?v=bootHang2";
 import { isTauri } from "./runtime.js";
 import { loadSounds, playBgm, setVolume, volume } from "./sound.js";
 import "./local-assets.js?v=4";
@@ -67,7 +67,8 @@ function loadSettingsForm() {
   document.getElementById("settings-nick").value = clampNick(
     localStorage.getItem(NICK_STORE) || defaultNick(),
   );
-  document.getElementById("settings-sfx").value = String(Math.round(volume("voice") * 100));
+  document.getElementById("settings-voice").value = String(Math.round(volume("voice") * 100));
+  document.getElementById("settings-sfx").value = String(Math.round(volume("sfx") * 100));
   document.getElementById("settings-bgm").value = String(Math.round(volume("bgm") * 100));
   setupSideLang();
 }
@@ -133,8 +134,11 @@ document.getElementById("settings-nick-save").addEventListener("click", saveNick
 document.getElementById("settings-nick").addEventListener("keydown", (e) => {
   if (e.key === "Enter") saveNick();
 });
-document.getElementById("settings-sfx").addEventListener("input", (e) => {
+document.getElementById("settings-voice").addEventListener("input", (e) => {
   setVolume("voice", Number(e.target.value) / 100);
+});
+document.getElementById("settings-sfx").addEventListener("input", (e) => {
+  setVolume("sfx", Number(e.target.value) / 100);
 });
 document.getElementById("settings-bgm").addEventListener("input", (e) => {
   setVolume("bgm", Number(e.target.value) / 100);

@@ -4,9 +4,9 @@
  *   const winner = await duel.play([{ main, summoner }, { main, summoner }]);   // player 0 moves first
  *
  * A player is { human?, ask(duel, decision) -> answer } (flow.js: the decisions and their answers). */
-import { Duel } from "./duel.js?v=standby2";
+import { Duel } from "./duel.js?v=startHand0";
 import "./actions.js?v=standby2";
-import "./flow.js?v=standby2";
+import "./flow.js?v=battleStartWindow1";
 import "./puzzle.js?v=standby2";
 import { createRuntime } from "./runtime.js?v=standby2";
 import { engineDataUrl, getLang } from "../lang.js";

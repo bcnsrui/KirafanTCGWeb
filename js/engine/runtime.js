@@ -4,7 +4,7 @@
  *
  * Lua integers are 32-bit here (EDOPro's are 64-bit): flags above 0x7fffffff (RESET_CHAIN) arrive negative and
  * are read back unsigned, and aux.Stringid makes a float (code * 2^20 + index, the same number). */
-import { Card, Effect, EMZONE } from "./duel.js?v=standby2";
+import { Card, Effect, EMZONE } from "./duel.js?v=startHand0";
 
 /** Lua run right after a card's script, changing it for the page: the two 앨리스 카터릿 turn into each other at the
  *  battle phase's end (the card itself changes, Duel._Transform) where EDOPro takes one out of the duel and

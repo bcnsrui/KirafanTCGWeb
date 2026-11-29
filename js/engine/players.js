@@ -5,9 +5,6 @@ export const SANCTUARY_HINT = 10050112 * 0x100000 + 4;   // "성전으로 보낼
 export const SANCTUARY_ONE_HINT = 10050112 * 0x100000 + 5;   // "성전으로 보낼 카드를 1장까지 선택하세요"
 
 const isBattle = (card) => (card.data.race & 7) !== 0;   // 전사 / 마법사 / 나이트
-// the windows the other player is asked in even with nothing to use (flow.js: alwaysAsk, respond)
-const HIDDEN_WINDOWS = new Set(["battleStart", "attack", "battleEnd", "respond"]);
-
 /** a puzzle's other player, as ocgcore answers for player 1 with DUEL_SIMPLE_AI: yes to every question, the first
  *  cards to pick, the forced effect first, and in a chain window its first effect while none of its is in the chain;
  *  on its own turn it goes straight to the battle phase and attacks only when it must (EFFECT_MUST_ATTACK leaves
@@ -34,8 +31,9 @@ export function puzzlePlayer({ delay = 0 } = {}) {
   return {
     ask(duel, d) {
       const value = answer(duel, d);
-      const passing = d.type === "chain" && d.options[value]?.kind === K.CHAIN_PASS;
-      return delay && !passing ? new Promise((resolve) => setTimeout(() => resolve(value), delay)) : Promise.resolve(value);
+      return delay
+        ? new Promise((resolve) => setTimeout(() => resolve(value), delay))
+        : Promise.resolve(value);
     },
   };
 }
@@ -81,11 +79,9 @@ export function simplePlayer(rng = Math.random, { delay = 0 } = {}) {
   return {
     ask(duel, d) {
       const value = answer(duel, d);
-      const passing = d.type === "chain" && d.options[value]?.kind === K.CHAIN_PASS;
-      // a pass where the other player waits on this answer takes a moment too (passing at once would tell that
-      // there was no support to use); any other pass is at once
-      const wait = !delay ? 0 : !passing ? delay : HIDDEN_WINDOWS.has(d.window) ? delay * (0.6 + rng() * 1.4) : 0;
-      return wait ? new Promise((resolve) => setTimeout(() => resolve(value), wait)) : Promise.resolve(value);
+      return delay
+        ? new Promise((resolve) => setTimeout(() => resolve(value), delay))
+        : Promise.resolve(value);
     },
   };
 }

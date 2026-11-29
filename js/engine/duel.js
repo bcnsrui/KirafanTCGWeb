@@ -9,7 +9,7 @@
 
 export const EMZONE = 0x1000;           // (CS_init.lua) the extra monster zones: the summoner's place
 const START_LP = 8000;
-const START_HAND = 5;
+const START_HAND = 0;
 const MZONE_ORDER = [5, 6, 2, 1, 3, 0, 4];      // where ocgcore puts a monster when the player does not choose
 const SZONE_ORDER = [2, 1, 3, 0, 4];
 

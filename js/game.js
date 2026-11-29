@@ -2,11 +2,14 @@ import { toast } from "./ui.js";
 import {
   ATTRIBUTE_ICONS, aiRecipeLabel, loadAiDecks, loadCards, setupTextSize, writeCardInfo,
 } from "./decks.js";
-import { newDuel, describe } from "./engine/index.js?v=standby2";
-import { DuelEnd, K, NOOP_DESCS } from "./engine/flow.js?v=standby2";
-import { puzzlePlayer, simplePlayer, SANCTUARY_HINT, SANCTUARY_ONE_HINT } from "./engine/players.js?v=hp2";
-import { modelPlayer } from "./ai/agent.js";
-import { loadSounds, playBgm, playCue, setVolume, voice, volume } from "./sound.js?v=9";
+import { newDuel, describe } from "./engine/index.js?v=battleStartWindow1";
+import { DuelEnd, K, NOOP_DESCS } from "./engine/flow.js?v=battleStartWindow1";
+import { puzzlePlayer, simplePlayer, SANCTUARY_HINT, SANCTUARY_ONE_HINT } from "./engine/players.js?v=aiDelay800";
+import { modelPlayer } from "./ai/agent.js?v=aiDelay800";
+import {
+  loadSounds, playBgm, playClose, playCue, playDraw, playOpen, playPhase, playShuffle,
+  playTurnStart, setVolume, voice, volume,
+} from "./sound.js?v=15";
 import { FORMAT, deleteReplay, diff, getReplay, saveReplay, unpack } from "./replays.js";
 import { makeMatchRecord, submitMatchRecord } from "./records.js";
 import { API_BASE } from "./config.js";
@@ -20,7 +23,7 @@ import { deleteRoom, fetchRooms } from "./lobby-rooms.js";
 import { currentNick, loadMatchData, saveMatch } from "./match-store.js";
 import { getLang, puzzlesDataUrl } from "./lang.js";
 import { setupSideLang } from "./side-settings.js?v=langReload1";
-import { applyI18n, t } from "./ui-i18n.js?v=i18n47";
+import { applyI18n, t } from "./ui-i18n.js?v=i18n54";
 import { loadJson, mediaUrl } from "./local-assets.js?v=4";
 import { bindBoardFit, fitFieldContent } from "./stage-scale.js?v=14";
 import { clearLocalDevCaches } from "./dev-cache.js?v=4";
@@ -122,7 +125,7 @@ const BATTLE_SEQS = [0, 2, 4];                 // the battle zone: the monster z
 const SUPPORT_SLOTS = { turn: 3, other: 2 };   // the turn player may hold 3 supports, the other 2
 const GAUGE_MAX = 9;
 const TRUTH_SETCODE = 0xc01;                   // a summoner in 진실의 손의 시간 (Kirafan.RealistTime gives it this setcode)
-const AI_DELAY = 450;                          // ms before each of the AI's answers, so its moves can be followed
+const AI_DELAY = 800;                          // ms before each AI answer (keeps SFX from stacking)
 // true면 코인 토스·소환사 등장 연출을 건너뛴다
 const QUICK_START = false;
 // (testing: game.html?auto - AIs at both seats without waiting, decks and level at random)
@@ -138,6 +141,7 @@ const UNHAPPY = 0xb02;
 const STATUS_PER_LINE = 3;                       // the statuses in words over a battle creamate, per line
 const ATTACK_HINT = 549;
 const VILLAGE_HINT = 10050111 * 0x100000 + 9;   // 쓰러진 뒤 마을로 보낼 성채석 선택
+const STANDBY_DOTTE_HINT = 10050111 * 0x100000 + 10; // 돗테오키 존으로 보낼 카드 선택
 
 let cards = new Map();     // code -> the card's text (data/cards.json)
 let duel = null;
@@ -289,20 +293,293 @@ function sanctuaryLane(ids, kind, title) {
 }
 
 /** other: the other player's side (its 성전 레벨, against this one's in 진실의 손의 시간) */
+/**
+ * Full-body stand art when available; otherwise card face as a stand-shaped fallback.
+ * --stand-scale: 1 = full width visible (no side crop); <1 zooms in by cropping left/right
+ * (top stays visible; bottom may clip). Tune per summoner for the best framing.
+ * Source arts: UI에 필요한 것들/{kirara,lamp,claire,Archieve,media,Utsutsu,highpriest}/
+ */
+const SUMMONER_STAND = {
+  10050110: "assets/summoner/Sora_Mask_StandPic_0.png", // 소라 (하드 1-6 등)
+  10050111: "assets/summoner/Kirara_StandPic_0.png",
+  10050112: "assets/summoner/Lamp_StandPic_0.png",
+  10050113: "assets/summoner/Claire_StandPic_0.png",
+  10050114: "assets/summoner/Archives_StandPic_0.png",
+  10050115: "assets/summoner/Media_StandPic_0.png",
+  10050116: "assets/summoner/Ututu_StandPic_0.png",
+  10050117: "assets/summoner/Highpris_StandPic_0.png",
+};
+
+/** Per-summoner stand zoom window (1 = 100% width visible; 0.7 ≈ crop sides & enlarge). */
+const SUMMONER_STAND_HEIGHT = {
+  10050110: 0.75, // Sora
+  10050111: 0.7, // Kirara
+  10050112: 1.05, // Lamp
+  10050113: 0.68, // Claire
+  10050114: 0.5, // Archives
+  10050115: 0.65, // Media
+  10050116: 0.6, // Ututu
+  10050117: 0.7, // Highpris
+};
+
+/** StandPic pixel size [w, h] — drives aspect-ratio so face % slots stay locked. */
+const SUMMONER_STAND_SIZE = {
+  10050110: [460, 938], // Sora
+  10050111: [483, 940], // Kirara
+  10050112: [293, 820], // Lamp
+  10050113: [514, 945], // Claire
+  10050114: [747, 1056], // Archives
+  10050115: [524, 794], // Media
+  10050116: [555, 852], // Ututu
+  10050117: [480, 1082], // Highpris
+};
+
+/** Extra top crop in CSS px (art shifts up inside overflow:hidden stand). */
+const SUMMONER_STAND_CROP_TOP = {
+  10050113: 15, // Claire
+};
+
+/**
+ * Face-part slot on StandPic (x/y/w/h = fractions of stand image).
+ * Aligned by pixel match of Face_0_Default onto StandPic_0.
+ */
+const SUMMONER_STAND_FACE = {
+  // Kirara 150@ (175,70) on 483×940
+  10050111: { x: 175 / 483, y: 70 / 940, w: 150 / 483, h: 150 / 940 },
+  // Lamp 150@ (66,45) on 293×820
+  10050112: { x: 66 / 293, y: 45 / 820, w: 150 / 293, h: 150 / 820 },
+  // Claire 150@ (198,136) on 514×945
+  10050113: { x: 198 / 514, y: 136 / 945, w: 150 / 514, h: 150 / 945 },
+  // Archives 150@ (239,58) on 747×1056
+  10050114: { x: 239 / 747, y: 58 / 1056, w: 150 / 747, h: 150 / 1056 },
+  // Media 150@ (186,27) on 524×794
+  10050115: { x: 186 / 524, y: 27 / 794, w: 150 / 524, h: 150 / 794 },
+  // Ututu 260@ (148,0) on 555×852
+  10050116: { x: 148 / 555, y: 0 / 852, w: 260 / 555, h: 260 / 852 },
+  // Highpris 200@ (139,26) on 480×1082
+  10050117: { x: 139 / 480, y: 26 / 1082, w: 200 / 480, h: 200 / 1082 },
+};
+
+/**
+ * Situation → face file per summoner. All start as Default — edit filenames as needed.
+ * Keys: default | turnStart | battleStart | koOpp | koMine | truthLead | truthBehind | win | lose
+ * (truthLead = 유리: 내 성전 < 상대 / truthBehind = 불리: 내 성전 ≥ 상대)
+ */
+const _F = (who, emo = "Default") => `assets/summoner/${who}_Face_0_${emo}.png`;
+const SUMMONER_FACE_MOOD = {
+  10050111: { // Kirara
+    default: _F("Kirara"),
+    turnStart: _F("Kirara", "Happy"),
+    battleStart: _F("Kirara"),
+    koOpp: _F("Kirara", "Surprise"),
+    koMine: _F("Kirara", "Angry"),
+    truthLead: _F("Kirara", "Happy"),
+    truthBehind: _F("Kirara", "Angry"),
+    win: _F("Kirara", "Happy"),
+    lose: _F("Kirara", "Sorrow"),
+  },
+  10050112: { // Lamp
+    default: _F("Lamp"),
+    turnStart: _F("Lamp", "Happy"),
+    battleStart: _F("Lamp"),
+    koOpp: _F("Lamp", "Surprise"),
+    koMine: _F("Lamp", "Shy"),
+    truthLead: _F("Lamp", "Joy"),
+    truthBehind: _F("Lamp", "Angry"),
+    win: _F("Lamp", "Happy"),
+    lose: _F("Lamp", "Sorrow"),
+  },
+  10050113: { // Claire
+    default: _F("Claire"),
+    turnStart: _F("Claire", "Happy"),
+    battleStart: _F("Claire"),
+    koOpp: _F("Claire", "Surprise"),
+    koMine: _F("Claire", "Shy"),
+    truthLead: _F("Claire", "Joy"),
+    truthBehind: _F("Claire", "Sorrow"),
+    win: _F("Claire", "Happy"),
+    lose: _F("Claire", "Angry"),
+  },
+  10050114: { // Archives
+    default: _F("Archives"),
+    turnStart: _F("Archives", "Joy"),
+    battleStart: _F("Archives"),
+    koOpp: _F("Archives", "Joy"),
+    koMine: _F("Archives", "Angry"),
+    truthLead: _F("Archives", "Joy"),
+    truthBehind: _F("Archives", "Angry"),
+    win: _F("Archives", "Happy"),
+    lose: _F("Archives", "Unique3"),
+  },
+  10050115: { // Media
+    default: _F("Media"),
+    turnStart: _F("Media", "Happy"),
+    battleStart: _F("Media"),
+    koOpp: _F("Media", "Surprise"),
+    koMine: _F("Media", "Shy"),
+    truthLead: _F("Media", "Joy"),
+    truthBehind: _F("Media", "Angry"),
+    win: _F("Media", "Happy"),
+    lose: _F("Media", "Sorrow"),
+  },
+  10050116: { // Ututu
+    default: _F("Ututu"),
+    turnStart: _F("Ututu", "Angry"),
+    battleStart: _F("Ututu"),
+    koOpp: _F("Ututu", "Unique12"),
+    koMine: _F("Ututu", "Unique13"),
+    truthLead: _F("Ututu", "Joy"),
+    truthBehind: _F("Ututu", "Unique5"),
+    win: _F("Ututu", "Happy"),
+    lose: _F("Ututu", "Unique6"),
+  },
+  10050117: { // Highpris
+    default: _F("Highpris"),
+    turnStart: _F("Highpris", "Joy"),
+    battleStart: _F("Highpris"),
+    koOpp: _F("Highpris", "Joy"),
+    koMine: _F("Highpris", "Surprise"),
+    truthLead: _F("Highpris", "Joy"),
+    truthBehind: _F("Highpris", "Angry"),
+    win: _F("Highpris", "Happy"),
+    lose: _F("Highpris", "Sorrow"),
+  },
+};
+
+/** Pulse moods last FACE_MOOD_MS at 1×, then revert (unless a sticky mood applies). */
+const FACE_MOOD_MS = 3000;
+const faceMoodState = {
+  me: { pulse: null, pulseUntil: 0, sticky: null, timer: 0 },
+  op: { pulse: null, pulseUntil: 0, sticky: null, timer: 0 },
+};
+
+function resetFaceMoods() {
+  for (const side of ["me", "op"]) {
+    const s = faceMoodState[side];
+    if (s.timer) clearTimeout(s.timer);
+    s.pulse = null;
+    s.pulseUntil = 0;
+    s.sticky = null;
+    s.timer = 0;
+  }
+}
+
+function activeFaceMood(side) {
+  const s = faceMoodState[side];
+  if (s.pulse && performance.now() < s.pulseUntil) return s.pulse;
+  if (s.sticky) return s.sticky;
+  return "default";
+}
+
+function faceFileFor(code, side) {
+  const moods = SUMMONER_FACE_MOOD[code];
+  if (!moods) return null;
+  const key = activeFaceMood(side);
+  return moods[key] || moods.default || null;
+}
+
+function setFaceSticky(side, mood) {
+  const s = faceMoodState[side];
+  s.sticky = mood || null;
+}
+
+function pulseFaceMood(side, mood) {
+  if (!mood || mood === "default") return;
+  const s = faceMoodState[side];
+  if (s.sticky === "win" || s.sticky === "lose") return;
+  s.pulse = mood;
+  s.pulseUntil = performance.now() + FACE_MOOD_MS;
+  if (s.timer) clearTimeout(s.timer);
+  s.timer = setTimeout(() => {
+    s.timer = 0;
+    if (duel) render();
+  }, FACE_MOOD_MS + 30);
+}
+
+/** Sync sustained truth-hand faces from board state (skipped during win/lose sticky). */
+function syncTruthFaceMoods(state) {
+  if (!state) return;
+  for (const side of ["me", "op"]) {
+    const s = faceMoodState[side];
+    if (s.sticky === "win" || s.sticky === "lose") continue;
+    const p = state[side];
+    const o = state[side === "me" ? "op" : "me"];
+    if (!p?.truth) {
+      if (s.sticky === "truthLead" || s.sticky === "truthBehind") s.sticky = null;
+      continue;
+    }
+    s.sticky = p.sanctuaryLevel < o.sanctuaryLevel ? "truthLead" : "truthBehind";
+  }
+}
+
+function faceMoodFromEvent(e) {
+  if (!duel || replaying || !e) return;
+  const C = duel.C;
+  if (e.type === "phase") {
+    const tp = duel.turnPlayer;
+    const side = tp === me ? "me" : "op";
+    if (e.phase === C.PHASE_DRAW) pulseFaceMood(side, "turnStart");
+    else if (e.phase === C.PHASE_BATTLE_START) pulseFaceMood(side, "battleStart");
+    return;
+  }
+  if (e.type === "destroyed" && e.card) {
+    // Battle creamate → sanctuary: owner gets koMine, foe gets koOpp
+    const ownerSide = e.card.controller === me ? "me" : "op";
+    const foeSide = ownerSide === "me" ? "op" : "me";
+    pulseFaceMood(ownerSide, "koMine");
+    pulseFaceMood(foeSide, "koOpp");
+  }
+}
+
+function summonerStand(code, side = "me") {
+  const wrap = el("div", "summoner-stand summoner-face");
+  const stand = SUMMONER_STAND[code];
+  const scale = SUMMONER_STAND_HEIGHT[code] ?? 1;
+  wrap.style.setProperty("--stand-scale", String(scale));
+  const cropTop = SUMMONER_STAND_CROP_TOP[code];
+  if (cropTop) wrap.style.setProperty("--stand-crop-top", `${cropTop}px`);
+  const size = SUMMONER_STAND_SIZE[code];
+  if (size) wrap.style.setProperty("--stand-ar", `${size[0]} / ${size[1]}`);
+  const card = cards.get(code);
+  if (stand) {
+    // assets/ is shell-static — mediaUrl() would rewrite to data/assets/ and 404
+    const art = el("div", "summoner-stand-art");
+    if (size) art.style.aspectRatio = `${size[0]} / ${size[1]}`;
+    const body = el("img", "stand-body");
+    body.src = stand;
+    body.alt = card ? card.name : "";
+    art.append(body);
+    const slot = SUMMONER_STAND_FACE[code];
+    const faceSrc = faceFileFor(code, side);
+    if (slot && faceSrc) {
+      const face = el("img", "stand-face");
+      face.src = faceSrc;
+      face.alt = "";
+      face.style.left = `${slot.x * 100}%`;
+      face.style.top = `${slot.y * 100}%`;
+      face.style.width = `${slot.w * 100}%`;
+      face.style.height = `${slot.h * 100}%`;
+      art.append(face);
+    }
+    wrap.classList.add("has-stand");
+    wrap.append(art);
+  } else if (code) {
+    const img = el("img");
+    setPic(img, `pics/${code}.jpg`);
+    img.alt = card ? card.name : "";
+    wrap.classList.add("stand-fallback");
+    wrap.append(img);
+  }
+  if (card) wrap.addEventListener("mouseenter", () => show(card));
+  return wrap;
+}
+
 function summonerBox(p, other, side = "me") {
   const box = el("div", "summoner-box");
 
-  const sanctuary = el("div", "sanctuary-zone");
+  // Invisible flight landing pads (성전 cards still animate onto these)
+  const sanctuary = el("div", "sanctuary-zone sanctuary-flight-anchor");
   if (concealOpeningSanctuary) sanctuary.classList.add("concealed");
-  const levelMark = el("div", "sanctuary-level-mark");
-  const sanctCount = p.placed.length + p.fallen.length;
-  levelMark.textContent = concealOpeningSanctuary
-    ? `${t("game.sanctuary")} ?`
-    : `${t("game.sanctuary")} ${sanctCount}`;
-  levelMark.title = concealOpeningSanctuary
-    ? t("game.concealSanctuary")
-    : t("game.pileTotal", { title: t("game.sanctuary"), n: sanctCount });
-  levelMark.classList.toggle("alert", !!p.truth && p.sanctuaryLevel >= other.sanctuaryLevel);
   sanctuary.append(
     sanctuaryLane(
       concealOpeningSanctuary ? [] : p.placed,
@@ -314,8 +591,12 @@ function summonerBox(p, other, side = "me") {
       "fallen",
       t("game.fallenTitle", { n: p.fallen.length, lv: p.sanctuaryLevel }),
     ),
-    levelMark, // overlays the seam between the two lanes
   );
+  box.append(sanctuary);
+
+  const stand = p.summoner ? summonerStand(p.summoner, side) : el("div", "summoner-stand empty");
+  if (p.entering) stand.classList.add("entering");
+
   const owner = side === "op" ? t("game.opp") : t("game.me");
   const headed = t("game.pileOf", { who: owner, pile: t("game.sanctuary") });
   const sections = concealOpeningSanctuary ? null : [
@@ -323,40 +604,29 @@ function summonerBox(p, other, side = "me") {
     { title: t("game.fallenTitle", { n: p.fallen.length, lv: p.sanctuaryLevel }), ids: p.fallen },
   ];
   if (sections) {
-    sanctuary.classList.add("clickable");
-    sanctuary.title = t("game.viewPile", { who: owner, pile: t("game.sanctuary") });
+    stand.classList.add("clickable");
+    stand.title = t("game.viewPile", { who: owner, pile: t("game.sanctuary") });
     const key = `${side}:성전`;
-    sanctuary.addEventListener("click", () => togglePile(key, headed, sections));
+    stand.addEventListener("click", () => togglePile(key, headed, sections));
     if (openedPile === key) pileSections = () => fillPile(headed, sections);
-  } else {
-    sanctuary.title = t("game.concealSanctuary");
+  } else if (p.summoner) {
+    stand.title = t("game.concealSanctuary");
   }
-  box.append(sanctuary);
 
-  // Under sanctuary: name spans full width, then (summoner | stats)
-  const foot = el("div", "summoner-foot");
-  const name = el("div", "name", localizeSideName(p.name));
-  name.title = localizeSideName(p.name);
-  const summonerCol = el("div", "summoner-col");
-  const summoner = p.summoner ? face(p.summoner, p.summonerCard) : el("div", "slot support");
-  summoner.classList.add("summoner-face");
-  if (p.entering) summoner.classList.add("entering");
-  summonerCol.append(summoner);
-
-  const stats = el("div", "stats");
-  const levelRow = el("div", "stat-row");
+  // One line: 성전 레벨 · 성채석 한도 · 덱 (닉네임은 마을 뱃지로 이동)
+  const stats = el("div", "summoner-statline");
   const level = stat("sanctuary", t("game.sanctuaryLevel"), p.sanctuaryLevel, "assets/icons/sanctuary.png");
   // (in 진실의 손의 시간 a 성전 레벨 as high as the other's loses as this player's turn ends)
   level.classList.toggle("alert", !!p.truth && p.sanctuaryLevel >= other.sanctuaryLevel);
-  const deckStat = stat("deck", t("game.deckPile"), p.deck, "assets/icons/deck-book.png");
-  deckStat.title = t("game.pileTotal", { title: t("game.deckPile"), n: p.deck });
-  levelRow.append(level, deckStat);
   const stones = stat("stones", t("game.stoneLimit"), `${p.fieldLevel} / ${p.limit}`, "assets/icons/stones.png");
   stones.classList.toggle("alert", p.limit > 0 && p.fieldLevel >= p.limit);
-  stats.append(levelRow, stones);
+  const deckStat = stat("deck", t("game.deckPile"), p.deck, "assets/icons/deck-book.png");
+  deckStat.title = t("game.pileTotal", { title: t("game.deckPile"), n: p.deck });
+  stats.append(level, stones, deckStat);
   if (p.truth) stats.append(el("div", "truth", t("game.truthHand")));
-  foot.append(name, summonerCol, stats);
-  box.append(foot);
+
+  // stand → stats (nickname shown on village mark)
+  box.append(stand, stats);
   return box;
 }
 
@@ -445,9 +715,17 @@ function zone(label, slots) {
 let openedPile = null;   // the pile whose list is open ("me:성전" ...), or null
 let pileSections = null; // (redrawn with the board while open)
 
+/** Village / totteoki / sanctuary inspect panels get open/close SFX (not deck/hand). */
+function isInspectPile(key) {
+  const kind = String(key || "").split(":").pop();
+  return kind === "마을" || kind === "돗테오키" || kind === "성전";
+}
+
 function closePile() {
+  const was = openedPile;
   openedPile = null;
   document.getElementById("pile-list").hidden = true;
+  if (isInspectPile(was)) playClose();
 }
 
 function fillPile(title, sections) {
@@ -465,6 +743,7 @@ function togglePile(key, title, sections) {
   openedPile = key;
   fillPile(title, sections);
   document.getElementById("pile-list").hidden = false;
+  if (isInspectPile(key)) playOpen();
 }
 
 function pile(label, value, sections, side) {
@@ -524,7 +803,12 @@ function piles(p, side) {
   const village = el("div", "village-pile clickable");
   village.dataset.pile = "마을";
   village.title = t("game.viewPile", { who: owner, pile: t("game.village") });
-  const villageMark = el("div", "pile-art-mark", `${t("game.village")} ${p.village.length}`);
+  const nick = localizeSideName(p.name) || owner;
+  const villageMark = el("div", "pile-art-mark village-mark");
+  villageMark.append(
+    el("div", "village-mark-nick", nick),
+    el("div", "village-mark-count", `${t("game.village")} ${p.village.length}`),
+  );
   village.append(
     villageLane(p.village, t("game.village")),
     villageMark, // overlays center over card art (same as sanctuary)
@@ -1071,6 +1355,7 @@ function stiffTurns(before, state, speed) {
 function draw(state, { fx = true, speed = 1, ahead = null } = {}) {
   const before = lastDrawn;
   lastDrawn = state;
+  syncTruthFaceMoods(state);
   if (fx && before) queueMicrotask(() => cardFx(before, state, speed));   // (once the board is drawn)
   const from = fx && before ? handPlaces() : null;   // (where the hands' cards were, before they are drawn again)
   pileSections = null;
@@ -1098,7 +1383,19 @@ function draw(state, { fx = true, speed = 1, ahead = null } = {}) {
   button.textContent = battle
     ? `${t("game.endTurn")}${wait ? `(${wait}s)` : ""}`
     : t("game.battlePhase");
-  button.disabled = wait > 0 || !(d && d.options.some((o) => o.kind === (battle ? K.BATTLE_TO_EP : K.TO_BP)));
+  button.disabled = wait > 0 || !(d && d.options.some((o) => {
+    const want = battle ? [K.BATTLE_TO_EP, "toEnd"] : [K.TO_BP, "toBattle"];
+    return want.includes(o.kind);
+  }));
+  requestAnimationFrame(() => {
+    fitFieldContent();
+    flushBattlePins();
+    refreshPickDropZones();
+    requestAnimationFrame(() => {
+      flushBattlePins();
+      refreshPickDropZones();
+    });
+  });
 }
 
 /* 턴 종료 waits END_TURN_WAIT ms from the start of this player's battle phase (the 배틀 페이즈 button clicked
@@ -1715,6 +2012,7 @@ function flushSanctuary() {
 
 /** what happened, for the 기록 tab (only what the player could see) */
 function logEntry(e) {
+  faceMoodFromEvent(e);
   const C = duel.C;
   switch (e.type) {
     case "turn": return log(t("log.turnBanner", {
@@ -1768,6 +2066,26 @@ function logEntry(e) {
 }
 
 // ---- the player's choices -----------------------------------------------------------
+/** 마을 → 패로 넣는 효과 (교대). 패→마을은 제외. */
+function isVillageToHandOption(o) {
+  const text = effectText(o.desc) || "";
+  const cardDesc = (o.card && cards.get(o.card.code)?.desc) || "";
+  return isVillageToHandText(text, cardDesc);
+}
+
+function isVillageToHandText(text, cardDesc = "") {
+  const tx = String(text || "");
+  const desc = String(cardDesc || "");
+  if (/패에서\s*마을|마을로\s*보내|send.*(?:to\s+)?(?:the\s+)?village|里へ送|里に送/i.test(tx)) return false;
+  const blob = `${tx}\n${desc}`;
+  if (!/(?:마을|里|village)/i.test(blob)) return false;
+  if (/(?:크리에메이트|Creamate|クリエメイト).{0,24}(?:패에|hand|ハンド|手札)/i.test(tx)
+    && /(?:마을|里|village).{0,48}(?:패에|hand|ハンド|手札)|(?:패에|hand|ハンド|手札).{0,48}(?:마을|里|village)/i.test(desc)) {
+    return true;
+  }
+  return /(?:마을|里|village).{0,48}(?:패에\s*넣|手札に|ハンドに|to\s+(?:your\s+)?hand)/i.test(blob);
+}
+
 function optionLabel(o) {
   if (o.kind === K.SPSUMMON) return t("duel.summonToBattle");
   if (o.kind === K.ATTACK) return t("duel.normalAttack");
@@ -1775,7 +2093,12 @@ function optionLabel(o) {
   if (o.kind === K.BATTLE_TO_EP) return t("game.endTurn");
   if (o.kind === K.CHAIN_PASS) return t("duel.skip");
   if (o.desc === DOTTE_EFFECT) return t("duel.dotteEffect");
-  return effectText(o.desc) || t("duel.activateEffectShort");
+  if (isVillageToHandOption(o)) return t("duel.villageSwap");
+  const text = effectText(o.desc) || "";
+  const cardDesc = (o.card && cards.get(o.card.code)?.desc) || "";
+  // 배틀 페이즈 종료시 보너스는 선택지 문구에서 제외
+  const cleaned = stripDeferredBattleEnd(text, cardDesc);
+  return cleaned || text || t("duel.activateEffectShort");
 }
 
 /**
@@ -1833,6 +2156,7 @@ function stripDeferredBattleEnd(text, cardDesc = "") {
 
 function optionChipKind(o) {
   if (o.kind === K.ATTACK) return "attack"; // 통상공격 → 하늘색
+  if (isVillageToHandOption(o)) return "swap";
   const label = optionLabel(o);
   const effect = effectText(o.desc) || "";
   const cardDesc = (o.card && cards.get(o.card.code)?.desc) || "";
@@ -1865,6 +2189,8 @@ function optionChipKind(o) {
 /** optionChipKind 본문 분류만 (라벨·효과 문자열 s 기준) */
 function optionChipKindFromText(s, cardDesc = "") {
   s = stripDeferredBattleEnd(String(s || ""), cardDesc);
+  // 마을→패 교대 (드로우보다 먼저)
+  if (isVillageToHandText(s, cardDesc)) return "swap";
   const healAoe = /광역\s*회복|全体回復|area\s*heal|광역.*회복|회복.*광역|全体.*回復|all[-\s]?heal|heal\s+to\s+all|all\s+allies|味方全体|아군\s*전체.*회복|회복.*아군\s*전체|全員回復/i.test(s)
     || (/(?:광역|aoe|아군\s*전체|味方全体|\ball\s+allies\b)/i.test(s) && /회복|heal|回復|recover|리커버리|リカバリー/i.test(s));
   const healSingle = /단일\s*회복|単体回復|single\s*heal|단일.*회복|회복.*단일|単体.*回復|heal\s+to\s+a\s+single|single\s+ally/i.test(s)
@@ -1900,10 +2226,382 @@ function optionChipKindFromText(s, cardDesc = "") {
   return "other";
 }
 
+let cardMenuSource = null;
+
 function closeMenu() {
   const list = document.getElementById("card-menu");
   list.hidden = true;
-  list.classList.remove("ribbon", "cream", "flip-in");
+  list.classList.remove("ribbon", "cream", "flip-in", "hand-menu");
+  cardMenuSource = null;
+}
+
+/** 통상공격: 직업·속성 검/지팡이 아이콘 (배틀 ATK 뱃지와 동일). */
+function attackChipIconSrc(card) {
+  const info = card && cards.get(card.code);
+  const weapon = info?.class === "마법사" ? "wand" : "sword";
+  const attr = ATTRIBUTE_ICONS[info?.attribute] || "fire";
+  return `assets/icons/atk-${weapon}-${attr}.png?v=chipAtk1`;
+}
+
+/** 원통 칩 왼쪽 원 아이콘 */
+function effectChipIconSrc(kind, label, o) {
+  if (kind === "attack") return attackChipIconSrc(o?.card);
+  if (kind === "summon" || o?.kind === K.SPSUMMON) return "assets/ui/chip-icon-summon.png?v=1";
+  if (kind === "swap") return "assets/ui/chip-icon-swap.png?v=2";
+  if (kind === "totteoki" || o?.desc === DOTTE_EFFECT) return "assets/ui/chip-icon-totteoki.png?v=1";
+  if (kind === "heal-single" || kind === "heal-aoe") return "assets/ui/chip-icon-heal.png?v=1";
+  if (kind === "status") return "assets/ui/chip-icon-debuff.png?v=1";
+  if (kind === "atk" || kind === "draw") return "assets/ui/chip-icon-buff.png?v=1";
+  if (kind === "gauge") {
+    return /[−\-－]|감소|減ら|decrease|reduce/i.test(label || "")
+      ? "assets/ui/chip-icon-debuff.png?v=1"
+      : "assets/ui/chip-icon-buff.png?v=1";
+  }
+  return null;
+}
+
+/** 칩에 보여줄 짧은 라벨 (단일/광역 회복·교대 등) */
+function effectChipDisplayLabel(o, kind) {
+  const lang = getLang();
+  if (kind === "swap") return t("duel.villageSwap");
+  if (kind === "heal-aoe") {
+    if (lang === "en") return "Area Heal";
+    if (lang === "ja") return "全体回復";
+    return "광역 회복";
+  }
+  if (kind === "heal-single") {
+    if (lang === "en") return "Single Heal";
+    if (lang === "ja") return "単体回復";
+    return "단일 회복";
+  }
+  return optionLabel(o);
+}
+
+function effectChipButtons(options, { pinned = false } = {}) {
+  return options.map(({ o, i }, order) => {
+    const kind = optionChipKind(o);
+    const label = effectChipDisplayLabel(o, kind);
+    const b = el("button", `menu-button small effect-chip effect-chip--${kind}`);
+    b.append(document.createTextNode(label));
+    const src = effectChipIconSrc(kind, label, o);
+    if (src) {
+      const img = el("img", "effect-chip-icon");
+      img.alt = "";
+      img.draggable = false;
+      img.src = src;
+      b.prepend(img);
+    }
+    b.style.setProperty("--chip-i", String(order));
+    if (pinned) b.style.opacity = "1";
+    b.addEventListener("click", (event) => {
+      event.stopPropagation();
+      answerMenu(i);
+    });
+    return b;
+  });
+}
+
+function clearBattlePins() {
+  document.querySelectorAll(".card-action-pins").forEach((n) => n.remove());
+}
+
+function battleCellIndex(card) {
+  const visual = BATTLE_SEQS.indexOf(card.sequence);
+  if (visual < 0) return -1;
+  return card.controller === me ? visual : 2 - visual;
+}
+
+function battleFaceEl(card) {
+  const index = battleCellIndex(card);
+  if (index < 0) return null;
+  const row = card.controller === me ? "my-row" : "op-row";
+  return document.querySelector(`#${row} .battle-cell[data-index="${index}"] .card-face`);
+}
+
+/** 배틀 페이즈: 배틀 크리에메이트 위 선택지 전부 표시 */
+function flushBattlePins() {
+  clearBattlePins();
+  if (!menu || menu.decision.type !== "battle" || !duel) return;
+  const C = duel.C;
+  const byCard = new Map();
+  menu.decision.options.forEach((o, i) => {
+    if (!o?.card || o.noop) return;
+    const loc = o.card.location;
+    const inBattle = loc === C.LOCATION_MZONE || o.card.zone === "battle";
+    if (!inBattle) return;
+    const seq = o.card.sequence;
+    if (!BATTLE_SEQS.includes(seq)) return;
+    const key = o.card;
+    let list = byCard.get(key);
+    if (!list) byCard.set(key, (list = []));
+    list.push({ o, i, card: o.card });
+  });
+  if (!byCard.size) return;
+
+  const boardEl = document.getElementById("board");
+  if (!boardEl) return;
+  const board = boardEl.getBoundingClientRect();
+  const sc = boardScale() || 1;
+
+  for (const [card, options] of byCard) {
+    const box = battleFaceEl(card);
+    if (!box) continue;
+    box.classList.add("playable");
+    const pin = el("div", "card-action-pins");
+    pin.style.setProperty("--chip-total", String(options.length));
+    pin.replaceChildren(...effectChipButtons(options, { pinned: true }));
+    boardEl.append(pin);
+    const r = box.getBoundingClientRect();
+    const cell = box.closest(".battle-cell");
+    const anchor = cell ? cell.getBoundingClientRect() : r;
+    const w = pin.offsetWidth || 200;
+    const h = pin.offsetHeight || (42 * options.length + 4 * Math.max(0, options.length - 1));
+    const cx = (r.left - board.left + r.width / 2) / sc;
+    const topLocal = (anchor.top - board.top) / sc - h - 6;
+    const botLocal = (anchor.bottom - board.top) / sc + 6;
+    pin.style.left = `${Math.min(Math.max(0, cx - w / 2), boardEl.clientWidth - w)}px`;
+    pin.style.top = `${topLocal > 0 ? topLocal : botLocal}px`;
+  }
+}
+
+function isBattleZoneCard(card) {
+  if (!card || !duel) return false;
+  return card.location === duel.C.LOCATION_MZONE && BATTLE_SEQS.includes(card.sequence);
+}
+
+/** #card-menu 위치를 box 기준. 패는 들뜸 무시·휴식 위치 기준. */
+function placeCardMenuAt(box) {
+  const list = document.getElementById("card-menu");
+  if (list.hidden) return;
+  const boardEl = document.getElementById("board");
+  const board = boardEl.getBoundingClientRect();
+  const r = box.getBoundingClientRect();
+  const sc = boardScale();
+  const w = list.offsetWidth;
+  const cx = (r.left - board.left + r.width / 2) / sc;
+  const hand = box.closest(".hand.me");
+  let topLocal;
+  if (hand) {
+    const layoutH = box.offsetHeight;
+    const bottomLocal = (r.bottom - board.top) / sc;
+    const restTop = bottomLocal - layoutH;
+    topLocal = restTop - list.offsetHeight - 20;
+  } else {
+    topLocal = (r.top - board.top) / sc - list.offsetHeight - 6;
+  }
+  const botLocal = (r.bottom - board.top) / sc + 6;
+  list.style.left = `${Math.min(Math.max(0, cx - w / 2), boardEl.clientWidth - w)}px`;
+  list.style.top = `${topLocal > 0 ? topLocal : botLocal}px`;
+}
+
+function openCardMenuAt(box, options) {
+  const list = document.getElementById("card-menu");
+  const fromHand = !!box.closest(".hand.me");
+  cardMenuSource = box;
+  list.classList.toggle("hand-menu", fromHand);
+  list.classList.remove("ribbon", "cream");
+  list.style.setProperty("--chip-total", String(options.length));
+  list.replaceChildren(...effectChipButtons(options));
+  list.hidden = false;
+  list.classList.remove("flip-in");
+  void list.offsetWidth;
+  list.classList.add("flip-in");
+  placeCardMenuAt(box);
+}
+
+let handMenuPersistBound = false;
+
+function ensureHandMenuPersist() {
+  const hand = document.getElementById("my-hand");
+  if (!hand || handMenuPersistBound) return;
+  handMenuPersistBound = true;
+  hand.addEventListener("mouseover", (e) => {
+    const face = e.target.closest(".card-face");
+    if (!face || !cardMenuSource || face === cardMenuSource) return;
+    if (!face.classList.contains("playable")) closeMenu();
+  });
+}
+
+function bindCardMenuHover(box, options) {
+  ensureHandMenuPersist();
+  box.addEventListener("mouseenter", () => {
+    if (pickZoneDrag?.active) return;
+    openCardMenuAt(box, options);
+  });
+}
+
+function bindCardMenuClick(box, options) {
+  box.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openCardMenuAt(box, options);
+  });
+}
+
+/** 성전/돗테오키 존으로 드래그 넣기 (개막 4장은 zoneDrag=false) */
+let pickZoneDrag = null;
+let pickZoneDragSuppressClick = false;
+
+function pickDropKind() {
+  if (!picking?.zoneDrag) return null;
+  if (picking.kind === "sanctuary" || picking.kind === "dotte") return picking.kind;
+  return null;
+}
+
+function clearPickDropHighlights() {
+  document.querySelectorAll(
+    ".drop-target-sanctuary, .drop-hover-sanctuary, .drop-target-dotte, .drop-hover-dotte",
+  ).forEach((el) => {
+    el.classList.remove(
+      "drop-target-sanctuary", "drop-hover-sanctuary",
+      "drop-target-dotte", "drop-hover-dotte",
+    );
+  });
+}
+
+function refreshPickDropZones() {
+  clearPickDropHighlights();
+  const kind = pickDropKind();
+  if (!kind || spectateMode) return;
+  if (kind === "sanctuary") {
+    document.querySelector("#my-row .summoner-box")?.classList.add("drop-target-sanctuary");
+  } else if (kind === "dotte") {
+    document.querySelector("#my-row .piles")?.classList.add("drop-target-dotte");
+  }
+}
+
+function pickZoneAtPoint(clientX, clientY, kind) {
+  const stack = typeof document.elementsFromPoint === "function"
+    ? document.elementsFromPoint(clientX, clientY)
+    : [document.elementFromPoint(clientX, clientY)].filter(Boolean);
+  for (const el of stack) {
+    if (!el?.closest) continue;
+    if (el.closest(".hand-summon-ghost, .pick-zone-ghost")) continue;
+    if (kind === "sanctuary") {
+      const z = el.closest("#my-row .summoner-box");
+      if (z) return z;
+    }
+    if (kind === "dotte") {
+      const z = el.closest("#my-row .piles");
+      if (z) return z;
+    }
+  }
+  return null;
+}
+
+function applyPickZoneDrop(cardIndex) {
+  if (!picking) return;
+  const { picked, decision: d } = picking;
+  if (d.max === 1) {
+    picked.splice(0, picked.length, cardIndex);
+    picking.confirm?.();
+    return;
+  }
+  if (!picked.includes(cardIndex)) {
+    if (picked.length >= d.max) return toast(t("duel.maxPick", { n: d.max }));
+    picked.push(cardIndex);
+  }
+  updatePickBar();
+  draw(boardState());
+}
+
+function makePickZoneGhost(box, clientX, clientY) {
+  const ghost = el("div", "hand-summon-ghost pick-zone-ghost");
+  const src = box.querySelector("img");
+  if (src) {
+    const img = el("img");
+    img.src = src.currentSrc || src.src;
+    img.alt = src.alt || "";
+    img.draggable = false;
+    ghost.append(img);
+  }
+  const prev = box.style.transform;
+  box.style.transform = "none";
+  const w = box.getBoundingClientRect().width;
+  const h = box.getBoundingClientRect().height;
+  box.style.transform = prev;
+  ghost.style.width = `${Math.max(1, w * 0.7)}px`;
+  ghost.style.height = `${Math.max(1, h * 0.7)}px`;
+  ghost.style.left = `${clientX}px`;
+  ghost.style.top = `${clientY}px`;
+  document.body.append(ghost);
+  return ghost;
+}
+
+function updatePickZoneDrag(ev) {
+  if (!pickZoneDrag?.active) return;
+  const { ghost, kind } = pickZoneDrag;
+  if (ghost) {
+    ghost.style.left = `${ev.clientX}px`;
+    ghost.style.top = `${ev.clientY}px`;
+  }
+  clearPickDropHighlights();
+  refreshPickDropZones();
+  const over = pickZoneAtPoint(ev.clientX, ev.clientY, kind);
+  if (over) {
+    over.classList.add(kind === "sanctuary" ? "drop-hover-sanctuary" : "drop-hover-dotte");
+    pickZoneDrag.hover = true;
+  } else {
+    pickZoneDrag.hover = false;
+  }
+}
+
+function endPickZoneDrag(ev) {
+  const drag = pickZoneDrag;
+  pickZoneDrag = null;
+  document.body.classList.remove("pick-zone-dragging");
+  clearPickDropHighlights();
+  if (picking) refreshPickDropZones();
+  if (!drag) return;
+  drag.box.classList.remove("hand-summon-source");
+  try { drag.box.releasePointerCapture?.(drag.pointerId); } catch { /* ignore */ }
+  window.removeEventListener("pointermove", drag.onMove);
+  window.removeEventListener("pointerup", drag.onUp);
+  window.removeEventListener("pointercancel", drag.onUp);
+  drag.ghost?.remove();
+  if (!drag.active) return;
+  pickZoneDragSuppressClick = true;
+  const over = pickZoneAtPoint(ev.clientX, ev.clientY, drag.kind);
+  if (over || drag.hover) applyPickZoneDrop(drag.cardIndex);
+}
+
+function bindPickZoneDrag(box, cardIndex) {
+  const kind = pickDropKind();
+  if (!kind) return;
+  box.addEventListener("dragstart", (e) => e.preventDefault());
+  box.querySelectorAll("img").forEach((img) => { img.draggable = false; });
+  box.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !picking || pickDropKind() !== kind) return;
+    if (pickZoneDrag) endPickZoneDrag(e);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const drag = {
+      box, cardIndex, kind, pointerId: e.pointerId,
+      active: false, ghost: null, hover: false,
+      onMove: null, onUp: null,
+    };
+    drag.onMove = (ev) => {
+      if (ev.pointerId !== drag.pointerId) return;
+      if (!drag.active) {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (dx * dx + dy * dy < 25) return;
+        drag.active = true;
+        document.body.classList.add("pick-zone-dragging");
+        box.classList.add("hand-summon-source");
+        drag.ghost = makePickZoneGhost(box, ev.clientX, ev.clientY);
+      }
+      updatePickZoneDrag(ev);
+    };
+    drag.onUp = (ev) => {
+      if (ev.pointerId !== drag.pointerId) return;
+      endPickZoneDrag(ev);
+    };
+    pickZoneDrag = drag;
+    try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    window.addEventListener("pointermove", drag.onMove);
+    window.addEventListener("pointerup", drag.onUp);
+    window.addEventListener("pointercancel", drag.onUp);
+  });
 }
 
 /** a card the open menu has options for: it glows, and a click lists them */
@@ -1912,42 +2610,18 @@ function offerMenu(box, card) {
   const options = menu.decision.options.map((o, i) => ({ o, i })).filter(({ o }) => o.card === card && !o.noop);
   if (!options.length) return;
   box.classList.add("playable");
-  box.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const list = document.getElementById("card-menu");
-    list.classList.remove("ribbon", "cream");
-    const n = options.length;
-    list.style.setProperty("--chip-total", String(n));
-    list.replaceChildren(...options.map(({ o, i }, order) => {
-      const kind = optionChipKind(o);
-      const b = el("button", `menu-button small effect-chip effect-chip--${kind}`, optionLabel(o));
-      // bottom → top page-flip: last option (bottom) first
-      b.style.setProperty("--chip-i", String(order));
-      b.addEventListener("click", () => answerMenu(i));
-      return b;
-    }));
-    const boardEl = document.getElementById("board");
-    const board = boardEl.getBoundingClientRect();
-    const r = box.getBoundingClientRect();
-    const sc = boardScale();
-    list.hidden = false;
-    // restart flip if the same menu is opened again
-    list.classList.remove("flip-in");
-    void list.offsetWidth;
-    list.classList.add("flip-in");
-    const w = list.offsetWidth;
-    const cx = (r.left - board.left + r.width / 2) / sc;
-    const topLocal = (r.top - board.top) / sc - list.offsetHeight - 6;
-    const botLocal = (r.bottom - board.top) / sc + 6;
-    list.style.left = `${Math.min(Math.max(0, cx - w / 2), boardEl.clientWidth - w)}px`;
-    list.style.top = `${topLocal > 0 ? topLocal : botLocal}px`;
-  });
+  // 배틀 페이즈 배틀 크리에메이트: 클릭 메뉴 없이 핀만
+  if (menu.decision.type === "battle" && isBattleZoneCard(card)) return;
+  const inHand = card.location === duel.C.LOCATION_HAND;
+  if (inHand) bindCardMenuHover(box, options);
+  else bindCardMenuClick(box, options);
 }
 
 function answerMenu(i) {
   if (!menu) return;
   const { resolve, bar } = menu;
   menu = null;
+  clearBattlePins();
   closeMenu();
   if (bar) {
     document.getElementById("select-bar").hidden = true;
@@ -1957,10 +2631,84 @@ function answerMenu(i) {
   resolve(i);
 }
 
+/** localStorage; missing key → on (default) */
+const AUTO_PHASE_KEY = "kirafan.autoPhase";
+
+function autoPhaseEnabled() {
+  try {
+    const v = localStorage.getItem(AUTO_PHASE_KEY);
+    if (v === null || v === "") return true;
+    return v === "1" || v === "true";
+  } catch {
+    return true;
+  }
+}
+
+function setAutoPhaseEnabled(on) {
+  try { localStorage.setItem(AUTO_PHASE_KEY, on ? "1" : "0"); } catch { /* ignore */ }
+}
+
+function phasePassIndex(d) {
+  if (!d?.options) return -1;
+  if (d.type === "idle") return d.options.findIndex((o) => o.kind === K.TO_BP);
+  if (d.type === "battle") return d.options.findIndex((o) => o.kind === K.BATTLE_TO_EP);
+  return -1;
+}
+
+/** Main/battle: no summon / activate / attack left (ignore noop summoner stubs) → pass phase. */
+function shouldAutoPhase(d) {
+  if (!autoPhaseEnabled() || replaying || !duel) return false;
+  if (duel.turnPlayer !== me) return false;
+  if (d?.type !== "idle" && d?.type !== "battle") return false;
+  if (phasePassIndex(d) < 0) return false;
+  return !d.options.some((o) => {
+    if (!o || o.noop) return false;
+    if (o.kind === K.TO_BP || o.kind === K.BATTLE_TO_EP) return false;
+    return true;
+  });
+}
+
+let autoPhaseTimer = 0;
+
+function tryAutoPhase() {
+  if (autoPhaseTimer) {
+    clearTimeout(autoPhaseTimer);
+    autoPhaseTimer = 0;
+  }
+  if (!menu || !shouldAutoPhase(menu.decision)) return;
+  const d = menu.decision;
+  const i = phasePassIndex(d);
+  if (i < 0) return;
+  if (d.type === "battle") {
+    const wait = endTurnWait(boardState());
+    if (wait > 0) {
+      autoPhaseTimer = setTimeout(tryAutoPhase, 260);
+      return;
+    }
+  }
+  answerMenu(i);
+}
+
 function askMenu(d) {
   return new Promise((resolve) => {
     menu = { decision: d, resolve };
-    render();
+    if (drawTimer) {
+      clearTimeout(drawTimer);
+      drawTimer = 0;
+    }
+    if (duel) draw(boardState());
+    else render();
+    queueMicrotask(tryAutoPhase);
+  });
+}
+
+function setupAutoPhase() {
+  const box = document.getElementById("auto-phase");
+  if (!box) return;
+  box.checked = autoPhaseEnabled();
+  box.addEventListener("change", () => {
+    setAutoPhaseEnabled(box.checked);
+    tryAutoPhase();
   });
 }
 
@@ -2310,8 +3058,23 @@ function orderLabel(o) {
 
 /** the order of this player's effects that happen at once: the one to resolve first, then the next... */
 function askOrder(d) {
-  return askPrompt(t("duel.chainTitle"), t("duel.chainBody"),
-    d.options.map((o, i) => ({ label: `${nameOf(o.card)} · ${orderLabel(o)}`, value: i, card: o.card, wide: true })));
+  const C = duel.C;
+  const battleStart = C.EVENT_PHASE + C.PHASE_BATTLE_START;
+  const isCreamateStart = (o) => o.effect?.code === battleStart
+    && o.card
+    && !isSummoner(o.card)
+    && o.card.location === C.LOCATION_MZONE
+    && BATTLE_SEQS.includes(o.card.sequence);
+  const creamateOrder = d.options.length > 0 && d.options.every(isCreamateStart);
+  return askPrompt(
+    t(creamateOrder ? "duel.battleStartOrderTitle" : "duel.chainTitle"),
+    t(creamateOrder ? "duel.battleStartOrderBody" : "duel.chainBody"),
+    d.options.map((o, i) => {
+      // 배틀 페이즈 개시시 크리에메이트: 효과문 대신 이름(+동일 카드면 왼쪽/중앙/오른쪽)
+      const label = isCreamateStart(o) ? nameOf(o.card) : `${nameOf(o.card)} · ${orderLabel(o)}`;
+      return { label, value: i, card: o.card, wide: true };
+    }),
+  );
 }
 
 async function askChain(d) {
@@ -2374,6 +3137,39 @@ function setPickCancelVisible(cancel, visible) {
   }
 }
 
+function setPickOkVisible(ok, visible) {
+  if (!ok) return;
+  ok.hidden = !visible;
+  if (visible) {
+    ok.removeAttribute("hidden");
+    ok.style.removeProperty("display");
+  } else {
+    ok.setAttribute("hidden", "");
+    ok.style.setProperty("display", "none", "important");
+  }
+}
+
+/** 통상공격·단일 효과/경직 대상: max=1이면 클릭 즉시 확정 (확인 버튼 없음) */
+function isInstantPickKind(kind) {
+  return kind === "attack" || kind === "totteoki" || kind === "pick";
+}
+
+function canInstantConfirmPick(session) {
+  if (!session || !isInstantPickKind(session.kind)) return false;
+  const { picked, decision: d } = session;
+  if (session.kind === "sanctuary" || session.kind === "dotte") return false;
+  return d.max === 1 && picked.length >= d.min && picked.length >= 1;
+}
+
+/** 지금 고르는 대상이 돗테오키 효과의 타깃인지 (발동/해결 중인 체인 기준) */
+function isTotteokiTargetPickContext() {
+  if (!duel) return false;
+  const link = duel.building || duel.solving || duel.chain?.[duel.chain.length - 1];
+  if (!link?.card) return false;
+  const desc = link.effect?.description ?? link.desc;
+  return isTotteokiActivate({ desc, card: link.card });
+}
+
 /** picking min..max cards: the sanctuary choices and the attack target say what they are for */
 function askCards(d) {
   const ids = d.cards.map((c) => c.code);
@@ -2385,22 +3181,37 @@ function askCards(d) {
     d = { ...d, cancelable: false };
   }
   const sanctuary = opening || d.hint === SANCTUARY_ONE_HINT;
+  const standbyDotte = d.hint === STANDBY_DOTTE_HINT;
   const attack = d.hint === ATTACK_HINT;
   const village = d.hint === VILLAGE_HINT;
   const isBattle = (c) => !!cards.get(c.code)?.battle;
   const range = d.min === d.max ? String(d.max) : `${d.min}~${d.max}`;
   const what = attack ? t("duel.pickAttack")
     : village ? t("duel.pickVillage")
-      : describe(d.hint) || t("duel.pickCards", { n: range });
+      : standbyDotte ? t("duel.standbyDotte")
+        : describe(d.hint) || t("duel.pickCards", { n: range });
   // (for an alchemist's effect from the 돗테오키 존: whose, which, and what it does)
   const link = duel.building || duel.solving;
   const alchemist = link && isAlchemistLink(link)
     ? `${who(link.player)}: ${link.card.name} · ${t("game.dotteZone")} (${dotteZoneText(link.card.code).replace(/\n/g, " ")}) · ` : "";
+  const totteokiTarget = !attack && !sanctuary && !standbyDotte && !village && isTotteokiTargetPickContext();
+  const pickKind = sanctuary ? "sanctuary"
+    : standbyDotte ? "dotte"
+      : attack ? "attack"
+        : village ? "village"
+          : totteokiTarget ? "totteoki" : "pick";
+  // 개막 성전 4장: 드래그 금지 → 선택 + 확인 버튼만. 드로우 성전(0~1)·돗테는 드래그 허용
+  const zoneDrag = !opening && (pickKind === "sanctuary" || pickKind === "dotte");
   const how = {
     title: alchemist + what,
-    kind: sanctuary ? "sanctuary" : attack ? "attack" : "pick",
-    mark: sanctuary ? t("game.sanctuary") : attack ? t("duel.attack") : t("duel.pick"),
-    okLabel: sanctuary ? t("duel.sendSanctuary") : attack ? t("duel.attack") : t("duel.confirm"),
+    kind: pickKind,
+    mark: sanctuary ? t("game.sanctuary") : standbyDotte ? t("game.dotteTitle")
+      : attack ? t("duel.attack")
+        : totteokiTarget ? t("duel.dotteEffect") : t("duel.pick"),
+    okLabel: sanctuary ? t("duel.sendSanctuary") : standbyDotte ? t("duel.toDotte")
+      : attack ? t("duel.attack") : t("duel.confirm"),
+    noneLabel: standbyDotte ? t("duel.dontSend") : undefined,
+    zoneDrag,
     status: opening ? (picked) => {
       const fighters = d.cards.filter((c, i) => !picked.includes(i) && isBattle(c)).length;
       return { text: t("duel.fightersLeft", { n: fighters }), warn: fighters === 0 };
@@ -2430,18 +3241,41 @@ function offerPick(box, card) {
   if (i < 0) return false;
   box.classList.add("selectable");
   box.dataset.mark = picking.mark;
+  box.dataset.pickKind = picking.kind || "pick";
   box.classList.toggle("picked", picking.picked.includes(i));
   box.addEventListener("click", (event) => {
     event.stopPropagation();
+    if (pickZoneDragSuppressClick) {
+      pickZoneDragSuppressClick = false;
+      return;
+    }
+    if (!picking) return;
     const { picked, decision: d } = picking;
     const at = picked.indexOf(i);
-    if (at >= 0) picked.splice(at, 1);
-    else if (d.max === 1) picked.splice(0, picked.length, i);
-    else if (picked.length < d.max) picked.push(i);
-    else return toast(t("duel.maxPick", { n: d.max }));
+    if (at >= 0) {
+      if (canInstantConfirmPick(picking)) {
+        picking.confirm?.();
+        return;
+      }
+      picked.splice(at, 1);
+    } else if (d.max === 1) {
+      picked.splice(0, picked.length, i);
+      if (canInstantConfirmPick(picking)) {
+        picking.confirm?.();
+        return;
+      }
+    } else if (picked.length < d.max) {
+      picked.push(i);
+    } else {
+      return toast(t("duel.maxPick", { n: d.max }));
+    }
     updatePickBar();
     draw(boardState());
   });
+  // 성전·돗테(개막 제외, zoneDrag): 존으로 드래그
+  if (picking.zoneDrag && (picking.kind === "sanctuary" || picking.kind === "dotte")) {
+    bindPickZoneDrag(box, i);
+  }
   return true;
 }
 
@@ -2455,9 +3289,11 @@ function updatePickBar() {
   const line = document.getElementById("select-count");
   const range = d.min === d.max ? String(d.max) : `${d.min}~${d.max}`;
   const ok = document.getElementById("select-ok");
+  const instant = isInstantPickKind(kind) && d.max === 1 && d.min >= 1;
+  setPickOkVisible(ok, !instant);
   ok.disabled = picked.length < d.min || picked.length > d.max;
   ok.textContent = picked.length === 0 && d.min === 0 ? noneLabel : okLabel;
-  const hint = picked.length > 0 && !ok.disabled ? rightClickPickHint(kind) : "";
+  const hint = !instant && picked.length > 0 && !ok.disabled ? rightClickPickHint(kind) : "";
   line.textContent = t("duel.pickCount", { cur: picked.length, range })
     + (text ? ` · ${text}` : "")
     + hint;
@@ -2465,35 +3301,61 @@ function updatePickBar() {
 }
 
 /** min..max of the decision's cards picked on the board and in the hand, where they are (null: cancelled).
- *  noneLabel: the button while nothing is picked (when that is allowed) */
-function askOnBoard(d, { title, mark, kind, okLabel, status, noneLabel }) {
+ *  noneLabel: the button while nothing is picked (when that is allowed)
+ *  zoneDrag: 성전/돗테 존으로 드래그 허용 (개막 4장은 false) */
+function askOnBoard(d, { title, mark, kind, okLabel, status, noneLabel, zoneDrag = false }) {
   const emptyLabel = noneLabel
-    || (kind === "sanctuary" || mark === t("game.sanctuary") ? t("duel.dontPut") : t("duel.dontSelect"));
-  picking = { decision: d, picked: [], mark, kind, okLabel, status, noneLabel: emptyLabel };
+    || (kind === "dotte" ? t("duel.dontSend")
+      : (kind === "sanctuary" || mark === t("game.sanctuary") ? t("duel.dontPut") : t("duel.dontSelect")));
+  // zoneDrag는 askCards/askStandbyDotte가 명시. 개막 4장은 false.
+  picking = {
+    decision: d, picked: [], mark, kind, okLabel, status, noneLabel: emptyLabel,
+    zoneDrag: zoneDrag === true && (kind === "sanctuary" || kind === "dotte"),
+  };
+  clearBattlePins();
+  closeMenu();
   document.getElementById("select-title").textContent = title;
   const bar = document.getElementById("select-bar");
   const ok = document.getElementById("select-ok");
   const cancel = document.getElementById("select-cancel");
   cancel.textContent = t("game.cancel");
+  const instant = isInstantPickKind(kind) && d.max === 1 && d.min >= 1;
+  setPickOkVisible(ok, !instant);
   setPickCancelVisible(cancel, !!d.cancelable);
   updatePickBar();
   bar.hidden = false;
   draw(boardState());
-  // draw() may refresh chrome — keep cancel suppressed for required picks
+  refreshPickDropZones();
   setPickCancelVisible(cancel, !!d.cancelable);
+  setPickOkVisible(ok, !instant);
   return new Promise((resolve) => {
     const done = (value) => {
+      const drag = pickZoneDrag;
+      pickZoneDrag = null;
+      if (drag) {
+        document.body.classList.remove("pick-zone-dragging");
+        drag.box.classList.remove("hand-summon-source");
+        try { drag.box.releasePointerCapture?.(drag.pointerId); } catch { /* ignore */ }
+        window.removeEventListener("pointermove", drag.onMove);
+        window.removeEventListener("pointerup", drag.onUp);
+        window.removeEventListener("pointercancel", drag.onUp);
+        drag.ghost?.remove();
+      }
       picking = null;
+      clearPickDropHighlights();
       bar.hidden = true;
+      setPickOkVisible(ok, true);
       ok.onclick = cancel.onclick = null;
       setPickCancelVisible(cancel, false);
       draw(boardState());
       resolve(value);
     };
-    ok.onclick = () => {
+    picking.confirm = () => {
+      if (!picking) return;
       if (picking.picked.length < d.min || picking.picked.length > d.max) return;
       done([...picking.picked]);
     };
+    ok.onclick = () => picking?.confirm?.();
     cancel.onclick = () => { if (d.cancelable) done(null); };
   });
 }
@@ -2537,9 +3399,11 @@ function chooseCards({ title, note, ids, places, min, max, cancelable, mark, kin
   const update = () => {
     const { text, warn } = status ? status(picked) : {};
     const range = min === max ? String(max) : `${min}~${max}`;
+    const instant = isInstantPickKind(kind) && max === 1 && min >= 1;
+    setPickOkVisible(ok, !instant);
     ok.disabled = picked.length < min || picked.length > max;
     ok.textContent = picked.length === 0 && min === 0 ? emptyLabel : okLabel;
-    const hint = picked.length > 0 && !ok.disabled ? rightClickPickHint(kind) : "";
+    const hint = !instant && picked.length > 0 && !ok.disabled ? rightClickPickHint(kind) : "";
     line.textContent = t("duel.pickCount", { cur: picked.length, range })
       + (text ? ` · ${text}` : "")
       + hint;
@@ -2557,17 +3421,23 @@ function chooseCards({ title, note, ids, places, min, max, cancelable, mark, kin
       else if (picked.length < max) picked.push(i);
       else return toast(t("duel.maxPick", { n: max }));
       [...document.getElementById("choose-cards").children].forEach((b, k) => b.classList.toggle("on", picked.includes(k)));
+      if (isInstantPickKind(kind) && max === 1 && picked.length >= min && picked.length > 0) {
+        chooseSession?.confirm?.();
+        return;
+      }
       update();
     });
     return button;
   }));
   update();
+  setPickOkVisible(ok, !(isInstantPickKind(kind) && max === 1 && min >= 1));
   setPickCancelVisible(cancel, !!cancelable);
   box.hidden = false;
   return new Promise((resolve) => {
     const done = (value) => {
       chooseSession = null;
       box.hidden = true;
+      setPickOkVisible(ok, true);
       ok.onclick = cancel.onclick = null;
       setPickCancelVisible(cancel, false);
       resolve(value);
@@ -2598,6 +3468,7 @@ async function askStandbyDotte() {
     mark: t("game.dotteTitle"),
     okLabel: t("duel.toDotte"),
     noneLabel: t("duel.dontSend"),
+    zoneDrag: true,
   });
   standbyPick = picked && picked.length ? choices[picked[0]] : null;
   return standbyPick ? 0 : 1;
@@ -2649,7 +3520,11 @@ function setupPhaseButtons() {
     if (!e.currentTarget.disabled) pick([K.TO_BP, K.BATTLE_TO_EP]);
   });
   document.addEventListener("click", (e) => {
-    if (!e.target.closest("#card-menu")) closeMenu();
+    if (e.target.closest("#card-menu, .card-action-pins")) return;
+    // 패는 호버로 선택창 — 카드 클릭으로 닫히지 않게
+    if (e.target.closest(".hand.me .card-face.playable")) return;
+    closeMenu();
+    if (menu?.decision?.type === "battle") flushBattlePins();
   });
   // 성전/돗테오키 등으로 카드 선택 중이면 우클릭 = 확인(선택이 있을 때만). 없으면 카운터 패스.
   const onBoardContextMenu = (e) => {
@@ -2904,9 +3779,9 @@ function noticeEvent(e) {
   }
 }
 
-const ENTER_HOLD = 1200;   // ms a summoner's entrance lasts at least (without its voice too)
+const ENTER_HOLD = 3000;   // 선공/후공 각 등장 후 대기 (1배속 기준)
 
-/** before the duel: the first player's summoner comes out and says its line, then the second player's */
+/** 선공 소환사 등장(사운드+턴시작 표정+3초) → 후공 동일 → 게임 시작. 기존 확대 등장 연출은 쓰지 않음. */
 async function summonersEnter() {
   if (QUICK_START || AUTO) {
     revealed[0] = revealed[1] = true;
@@ -2916,15 +3791,19 @@ async function summonersEnter() {
     }
     return;
   }
+  // p=0 선공 → p=1 후공
   for (const p of [0, 1]) {
     revealed[p] = true;
-    entering = p;
+    const side = p === me ? "me" : "op";
+    pulseFaceMood(side, "turnStart");
     draw(boardState());
-    entering = null;
     const code = duel.decks[p].summoner;
     const name = cards.get(code)?.name || t("log.summoner");
     log(t("log.appear", { who: who(p), name }));
-    await Promise.all([voice("summon", code), new Promise((r) => setTimeout(r, ENTER_HOLD))]);
+    await Promise.all([
+      voice("summon", code),
+      new Promise((r) => setTimeout(r, ENTER_HOLD)),
+    ]);
   }
 }
 
@@ -2971,11 +3850,20 @@ async function clearMatchRoom(match, { keepDuel = false } = {}) {
 }
 
 async function finishMatch(match, { pvp = false } = {}) {
+  if (endUiHandled) return;
+  endUiHandled = true;
   menu = null;
   hideOppWaitNotice(true);
   hideOppAwayNotice();
-  render();
   const winner = duel.winner;
+  if (winner === me) {
+    setFaceSticky("me", "win");
+    setFaceSticky("op", "lose");
+  } else if (winner === 1 - me) {
+    setFaceSticky("me", "lose");
+    setFaceSticky("op", "win");
+  }
+  render();
   if (winner === me || winner === 1 - me) playBgm(winner === me ? "win" : "lose");
   const surrenderedWin = pvp && duel.winReason === "surrender" && winner === me;
   const title = winner === me ? t("duel.win") : winner === 1 - me ? t("duel.resultLoss") : (getLang() === "en" ? "Draw" : getLang() === "ja" ? "引き分け" : "무승부");
@@ -2995,12 +3883,15 @@ async function finishMatch(match, { pvp = false } = {}) {
   const lobby = fromRoom || pvp;
   const rematch = getLang() === "en" ? "Rematch" : getLang() === "ja" ? "再戦" : "다시 하기";
   const roomList = getLang() === "en" ? "Room list" : getLang() === "ja" ? "部屋一覧へ" : "방 목록으로";
+  // Result prompt: primary is 나가기 (faces stay until this closes)
+  const exitHref = lobby ? "server.html" : "ai.html";
   const next = await askPrompt(title, text, [
     { label: lobby ? t("nav.server") : t("nav.ai"), value: lobby ? "server.html" : "ai.html" },
     ...(id ? [{ label: t("replay.view"), value: `game.html?replay=${id}` }] : []),
     ...(lobby
-      ? [{ label: roomList, value: "server.html", primary: true }]
-      : [{ label: rematch, value: "game.html", primary: true }]),
+      ? [{ label: roomList, value: "server.html" }]
+      : [{ label: rematch, value: "game.html" }]),
+    { label: t("duel.exit"), value: exitHref, primary: true },
   ], { result: true });
   location.href = next;
 }
@@ -3237,6 +4128,8 @@ async function leaveIfPvpAlreadyGone(match, roomId, localNick) {
 }
 
 async function playPvpMatch(match) {
+  resetFaceMoods();
+  endUiHandled = false;
   concealOpeningSanctuary = false;
   pendingSanctuaryLogs = [];
   // URL nick 을 최우선 (같은 브라우저 두 창이 localStorage 닉을 공유해도 섞이지 않게)
@@ -3550,9 +4443,13 @@ async function playPvpMatch(match) {
       }
       log(t("duel.resignOppWin"));
       if (duel && !duel.over) duel.lose(1 - me, "surrender");
+      setFaceSticky("me", "win");
+      setFaceSticky("op", "lose");
+      render();
       resignGate.trip(by || "");
       playBgm("win");
       leaveAfterOppResign = (async () => {
+        endUiHandled = true;
         disarmPvpUnloadResign();
         try {
           await keepReplay(match, t("duel.resultWin"));
@@ -3561,6 +4458,13 @@ async function playPvpMatch(match) {
           toast(t("replay.saveFail"));
         }
         try { await clearMatchRoom(match, { keepDuel: true }); } catch { /* ignore */ }
+        const exitBtn = document.getElementById("surrender");
+        if (exitBtn) {
+          exitBtn.disabled = false;
+          exitBtn.textContent = t("duel.exit");
+          exitBtn.dataset.exitOnly = "1";
+          exitBtn.dataset.exitHref = "server.html";
+        }
         await askPrompt(t("duel.win"), WIN_REASONS.surrender, [
           { label: t("duel.exit"), value: "server.html", primary: true },
         ], { result: true });
@@ -3757,6 +4661,8 @@ function wrapBroadcastAsk(player, roomId, counter) {
 }
 
 async function playRoomAiBroadcast(match) {
+  resetFaceMoods();
+  endUiHandled = false;
   concealOpeningSanctuary = false;
   pendingSanctuaryLogs = [];
   spectateMode = false;
@@ -3914,6 +4820,8 @@ async function playMatch(match) {
   if (match?.roomId && match.vsAi) {
     return playRoomAiBroadcast(match);
   }
+  resetFaceMoods();
+  endUiHandled = false;
   concealOpeningSanctuary = false;
   pendingSanctuaryLogs = [];
   spectateMode = false;
@@ -3985,6 +4893,8 @@ async function playMatch(match) {
 }
 
 let surrendering = null;   // (during a game: keeps it for the replay list before the page is left)
+/** True once win/lose/surrender result UI already ran — skip a second finishMatch prompt. */
+let endUiHandled = false;
 
 // ---- a puzzle (game.html?puzzle=<id>: data/puzzles.json, EDOPro's tutorials and puzzles) -------------------------
 const CLEARED_STORE = "kirafan.puzzles.cleared";
@@ -4030,6 +4940,8 @@ async function playPuzzle(id) {
   const list = await loadJson(puzzlesDataUrl());
   const puzzle = list.find((p) => p.id === Number(id));
   if (!puzzle) return toast(t("puzzle.missing"));
+  resetFaceMoods();
+  endUiHandled = false;
   document.getElementById("surrender").textContent = t("duel.surrenderPuzzle");
   document.getElementById("surrender").addEventListener("click", () => {
     location.href = "puzzle.html";
@@ -4062,6 +4974,9 @@ async function playPuzzle(id) {
   render();
   const solved = winner === me;
   if (solved) localStorage.setItem(CLEARED_STORE, JSON.stringify([...clearedPuzzles().add(puzzle.id)]));
+  setFaceSticky("me", solved ? "win" : "lose");
+  setFaceSticky("op", solved ? "lose" : "win");
+  render();
   playBgm(solved ? "win" : "lose");
   const next = list.find((p) => p.id === puzzle.id + 1);
   const go = await askPrompt(
@@ -4071,6 +4986,7 @@ async function playPuzzle(id) {
       { label: t("puzzle.toList"), value: "puzzle.html" },
       { label: t("puzzle.retry"), value: `game.html?puzzle=${puzzle.id}`, primary: !solved || !next },
       ...(solved && next ? [{ label: t("puzzle.next"), value: `game.html?puzzle=${next.id}`, primary: true }] : []),
+      { label: t("duel.exit"), value: "puzzle.html", primary: solved && !next },
     ],
     { result: true },
   );
@@ -4390,11 +5306,12 @@ function setupChat() {
   });
 }
 
-/** the settings' sliders: the creamates' voices and the background music */
+/** Settings sliders: creamate voice / SFX (shuffle…) / BGM */
 function setupVolume() {
-  for (const kind of ["voice", "bgm"]) {
+  for (const kind of ["voice", "sfx", "bgm"]) {
     const slider = document.getElementById(`volume-${kind}`);
     const label = document.getElementById(`volume-${kind}-value`);
+    if (!slider || !label) continue;
     const show = () => (label.textContent = `${slider.value}%`);
     slider.value = Math.round(volume(kind) * 100);
     show();
@@ -4523,6 +5440,27 @@ function soundOf(e) {
     playCue(kind, code);
     recorder.cues.push([kind, code]);   // (said again as the replay comes to it)
   };
+  // 턴 시작 (선공 1턴 제외)
+  if (e.type === "turn") {
+    if (duel?.turn > 1) playTurnStart();
+    return;
+  }
+  // 메인 → 배틀 페이즈로 넘어갈 때만
+  if (e.type === "phase") {
+    const C = duel?.C;
+    if (C && e.phase === C.PHASE_BATTLE_START) playPhase();
+    return;
+  }
+  // 드로우 SFX: 개막 손패(turn===0) 제외
+  if (e.type === "draw") {
+    if (duel?.turn > 0) playDraw();
+    return;
+  }
+  // 덱 셔플 SFX: 턴 플레이어만 (개막 배치·양쪽 겹침 방지). turn===0 무음 → 리프레시/효과 셔플
+  if (e.type === "shuffle") {
+    if (duel?.turn > 0 && e.player === duel.turnPlayer) playShuffle();
+    return;
+  }
   if (e.type === "summon") {
     if (!isSummoner(e.card)) say("summon", e.card.code);
   }
@@ -4576,6 +5514,7 @@ async function start() {
   setupTabs();
   setupChat();
   setupVolume();
+  setupAutoPhase();
   setupSideLang();
   await loadSounds();
   setupPhaseButtons();
@@ -4589,16 +5528,57 @@ async function start() {
     const btn = document.getElementById("surrender");
     if (btn?.disabled) return;
     const toLobby = !!match.roomId || !!match.pvp;
+    const exitHref = toLobby ? "server.html" : "ai.html";
     const spectating = !!(match.spectate || params.get("spectate") === "1");
-    if (surrendering) await surrendering();
+    // After surrender/result: button becomes 나가기
+    if (btn.dataset.exitOnly === "1") {
+      location.href = btn.dataset.exitHref || exitHref;
+      return;
+    }
     // 관전 퇴장은 방/듀얼을 지우지 않음
     if (spectating) {
       location.href = "server.html";
       return;
     }
-    // PvP: 듀얼 파일에 항복을 남긴 뒤 방만 지움 — 상대가 승리 알림을 받도록
-    await clearMatchRoom(match, { keepDuel: toLobby });
-    location.href = toLobby ? "server.html" : "ai.html";
+    const confirmMsg = toLobby ? t("duel.resignConfirmLobby") : t("duel.resignConfirmAi");
+    const ok = await askPrompt(t("duel.surrender"), confirmMsg, [
+      { label: t("game.cancel"), value: false },
+      { label: t("duel.surrender"), value: true, primary: true },
+    ]);
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      if (surrendering) await surrendering();
+    } catch (err) {
+      console.warn("surrender failed", err);
+    }
+    if (duel && !duel.over) duel.lose(me, "surrender");
+    endUiHandled = true;
+    setFaceSticky("me", "lose");
+    setFaceSticky("op", "win");
+    render();
+    playBgm("lose");
+    menu = null;
+    clearPromptOverlay({ force: true });
+    btn.disabled = false;
+    btn.textContent = t("duel.exit");
+    btn.dataset.exitOnly = "1";
+    btn.dataset.exitHref = exitHref;
+    // PvP: keep duel file so opponent sees resign win; clear room after leave
+    if (toLobby) {
+      try { await clearMatchRoom(match, { keepDuel: true }); } catch { /* ignore */ }
+    } else {
+      clearAiProgress();
+    }
+    await askPrompt(t("duel.resultLoss"), t("duel.resignSelf"), [
+      { label: t("duel.exit"), value: exitHref, primary: true },
+    ], { result: true });
+    if (toLobby) {
+      try {
+        await fetch(`${API_BASE}/duels/${encodeURIComponent(match.roomId)}`, { method: "DELETE" });
+      } catch { /* ignore */ }
+    }
+    location.href = exitHref;
   });
   const first = cards.get(match.me.summoner);
   if (first) show(first);

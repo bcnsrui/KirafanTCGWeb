@@ -73,9 +73,11 @@ export function normalizeRooms(list) {
     const host = room.host || String(room.summoners || "").split(",")[0].trim() || "";
     const seats = normalizeSeats(room.seats, host, room.summoners);
     const humans = [seats[1], seats[2]].filter(Boolean);
+    const mode = String(room.mode || "").toLowerCase() === "draft" ? "draft" : "standard";
     const next = {
       id: String(room.id),
       banlist: room.banlist || "없음",
+      mode,
       name: String(room.name || "키라판의 방").slice(0, 20),
       summoners: humans.length ? humans.join(", ") : host || "-",
       host,

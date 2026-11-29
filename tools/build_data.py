@@ -132,14 +132,27 @@ def sounds():
         "summon", "summoner", "activate", "attack", "totteoki", "recovery", "damage",
         "defeat", "destroy", "Alchemist", "alchemist",
     )
+    # Duel UI SFX kept at sound/ root (not EDOPro attack/summon defaults)
+    root_sfx = {
+        "shuffle.wav", "turnstart.wav", "phase.wav", "draw.wav", "open.wav", "close.wav",
+    }
     for root, _, files in os.walk(src):
         rel = os.path.relpath(root, src)
         for name in files:
             if not name.lower().endswith(AUDIO):
                 continue
             parts = rel.replace("\\", "/").split("/")
-            # Skip EDOPro default SFX sitting in sound/ root
+            # Skip other EDOPro default SFX sitting in sound/ root
             if rel == ".":
+                if name.lower() not in root_sfx:
+                    continue
+                to = os.path.join(dst, name)
+                path = os.path.join(root, name)
+                if not os.path.exists(to) or os.path.getmtime(to) < os.path.getmtime(path):
+                    os.makedirs(dst, exist_ok=True)
+                    shutil.copy2(path, to)
+                    copied += 1
+                out["effects"].append(name)
                 continue
             to = os.path.join(dst, rel, name)
             path = os.path.join(root, name)
@@ -164,6 +177,7 @@ def sounds():
         v.sort()
     for v in out["voice"].values():
         v.sort()
+    out["effects"].sort()
     return out, copied
 
 

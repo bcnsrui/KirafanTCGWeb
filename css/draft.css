@@ -1,0 +1,1041 @@
+/* Arena draft — fluid edge-to-edge like duel; bottom sits under pool only */
+
+.draft-body {
+  overflow: hidden;
+}
+
+.draft-bg,
+.draft-body #background.draft-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  /* 좌우 전부 보이게 가로 맞춤 — 위쪽을 더 보여 줌 */
+  background: url("../assets/bg_draft.jpg") center 18% / 100% auto no-repeat;
+}
+
+.draft-bg::after,
+.draft-body #background.draft-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(40, 30, 50, 0.18);
+  pointer-events: none;
+}
+
+/* Same outer shell as .game-page: fill viewport, no FHD letterbox */
+.draft-page {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: clamp(260px, 22vw, 520px) minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px;
+  box-sizing: border-box;
+  color: var(--text);
+}
+
+/* Do not use deck.css `.side` (grid-area: side) */
+.draft-side {
+  grid-area: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.draft-side .preview {
+  align-self: center;
+  width: min(93%, 100%);
+  max-height: min(42vh, 520px);
+  aspect-ratio: 3 / 4;
+  object-fit: contain;
+  border-radius: 4px;
+  flex: 0 1 auto;
+}
+
+.draft-side .preview[src=""] {
+  visibility: hidden;
+}
+
+.draft-side .tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  margin-bottom: -6px;
+}
+
+.draft-side .text-size {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.draft-side .tab-page {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.draft-side .tab-page[hidden] {
+  display: none !important;
+}
+
+/* 덱 편집과 같은 2단 네모칸 (프레임 + 안쪽 단색) — 카드정보·채팅·설정 */
+.draft-side .card-info.panel,
+.draft-side .feed.panel,
+.draft-side .settings.panel {
+  background: rgba(255, 255, 255, 0.58) !important;
+  background-clip: padding-box !important;
+  border: 24px solid transparent !important;
+  border-image-source: var(--ui-window) !important;
+  border-image-slice: 148 !important;
+  border-image-width: 24px !important;
+  border-image-outset: 0 !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  backdrop-filter: blur(2px);
+  color: #2a1a12;
+  box-shadow:
+    0 8px 18px rgba(40, 20, 10, 0.22),
+    inset 0 0 0 2px rgba(255, 255, 255, 0.58);
+}
+
+.draft-side .tab-page.feed:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 6px 10px 8px;
+  font-size: var(--card-text-size, 13px);
+}
+
+.draft-side .feed ol {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  line-height: 1.6;
+}
+
+.draft-side .feed.chat .field {
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.draft-side .feed .chat-line {
+  color: #1a1a1a;
+}
+
+.draft-side .tabs .tab#tab-chat.has-chat {
+  font-weight: 600;
+}
+
+.draft-center {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.draft-center.is-deckedit {
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+}
+
+.draft-center.is-deckedit .draft-deckedit {
+  overflow: visible;
+}
+
+.draft-pool-wrap {
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 12px 10px !important;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.draft-status-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-width: 0;
+  padding: 4px 8px 10px;
+}
+
+.draft-status-mid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.draft-lock-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.draft-lock-btn:disabled {
+  opacity: 0.45;
+}
+
+.draft-timer {
+  margin: 0;
+  min-width: 2.2em;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--wood-deep, #3a2418);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.draft-timer.is-urgent {
+  color: #a04030;
+}
+
+.draft-status-desc {
+  margin: 0;
+  text-align: center;
+  font-size: 23px; /* 15px × 1.5 */
+  font-weight: 700;
+  color: var(--wood-deep, #3a2418);
+  line-height: 1.25;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.draft-filters .filter-button {
+  width: 36px;
+  height: 36px;
+}
+
+.draft-filters .filter-button.level {
+  width: 30px;
+}
+
+.draft-filters .filter-reset {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+  margin-left: 4px;
+}
+
+.draft-filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.draft-filter-group.is-spaced {
+  margin-left: 18px;
+}
+
+.draft-filter-label {
+  flex: none;
+  margin-right: 2px;
+  font-size: 20px; /* 13px × 1.5 */
+  font-weight: 700;
+  color: var(--wood-deep, #3a2418);
+  white-space: nowrap;
+}
+
+
+.draft-pool {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  grid-auto-rows: max-content;
+  gap: 8px;
+  align-content: start;
+  align-items: start;
+}
+
+/* 전사 | 마법사 | 나이트 (밴픽 3칸 / 덱빌드는 +승려·알케미스트) */
+.draft-pool.draft-pool--split,
+.draft-deckbuild-grid.draft-pool--split {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  align-content: start;
+  align-items: stretch;
+}
+
+.draft-deckbuild-grid.draft-pool--split {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.draft-pool-col {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  gap: 8px;
+  align-content: start;
+  align-items: start;
+  min-width: 0;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+
+/* 덱 구성: 클래스당 한 줄 3장 */
+.draft-deckbuild-grid .draft-pool-col {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.draft-pool-col + .draft-pool-col {
+  border-left: 4px solid #5a3a28;
+}
+
+/* overflow+aspect-ratio 조합이 그리드 행을 찌그러뜨려 겹치므로 padding 비율로 높이 확보 */
+.draft-champ {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 0;
+  padding: 0 0 133.333%; /* 3:4 */
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  background: #f3e6d2;
+  box-shadow: 0 1px 3px rgba(40, 20, 10, 0.2);
+  align-self: start;
+}
+
+.draft-champ img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 진한 빨간 테두리(일러 위) + 바깥 글로우·드롭 그림자 */
+.draft-champ:hover,
+.draft-champ.is-selected {
+  z-index: 3;
+  box-shadow:
+    0 0 14px rgba(220, 55, 55, 0.75),
+    0 6px 14px rgba(0, 0, 0, 0.55);
+}
+
+.draft-champ:hover::before,
+.draft-champ.is-selected::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid rgba(220, 55, 55, 0.95);
+  border-radius: inherit;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.draft-champ.is-taken {
+  filter: grayscale(1) brightness(0.55);
+}
+
+.draft-champ.is-taken::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(42, 26, 18, 0.18);
+  pointer-events: none;
+}
+
+.draft-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px !important;
+  min-height: 0;
+}
+
+.draft-trays {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+/* 밴픽 종료 후: 선택 크리에메이트 + 전체 풀 */
+.draft-center.is-deckedit .draft-pool-wrap,
+.draft-center.is-deckedit .draft-bottom {
+  display: none !important;
+}
+
+.draft-deckedit {
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+.draft-center.is-deckedit .draft-deckedit {
+  display: flex;
+}
+
+.draft-deckedit[hidden] {
+  display: none !important;
+}
+
+.draft-deckedit-top {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  align-items: stretch;
+  overflow: visible;
+  z-index: 4;
+}
+
+.draft-deck-status {
+  flex: 0 0 clamp(260px, 26vw, 380px);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 12px 14px !important;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.draft-deck-status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: center;
+}
+
+.draft-deck-status-line {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--wood-deep, #3a2418);
+  word-break: keep-all;
+  text-align: center;
+}
+
+.draft-deck-status-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.draft-deck-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.draft-deck-status-label {
+  flex: none;
+  min-width: 1.6em;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--wood-deep, #3a2418);
+  white-space: nowrap;
+}
+
+.draft-deck-status-label--stack {
+  white-space: normal;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.draft-deck-status-slots {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.draft-deck-status-card {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 58px;
+  border: none;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #f3e6d2;
+  box-shadow: 0 1px 2px rgba(40, 20, 10, 0.2);
+  cursor: default;
+}
+
+.draft-deck-status-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.draft-deck-status-card.is-empty {
+  background: rgba(255, 248, 238, 0.45);
+  box-shadow: none;
+  border: 1px dashed rgba(107, 74, 58, 0.28);
+}
+
+.draft-selected {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  padding: 0 !important;
+  min-width: 0;
+  overflow: visible;
+}
+
+.draft-selected-body {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.draft-summoner-wrap {
+  position: relative;
+  flex: none;
+  width: calc(100% / 11);
+  max-width: none;
+  align-self: center;
+  z-index: 5;
+  box-sizing: border-box;
+}
+
+.draft-summoner-slot {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 0;
+  padding: 0 0 133.333%;
+  border: none;
+  border-right: 1px solid rgba(107, 74, 58, 0.22);
+  border-radius: 0;
+  overflow: hidden;
+  cursor: pointer;
+  background: rgba(255, 248, 238, 0.7);
+  box-shadow: none;
+}
+
+.draft-summoner-slot.is-empty::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1px dashed rgba(107, 74, 58, 0.28);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.draft-summoner-slot img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.draft-summoner-slot.is-open {
+  box-shadow:
+    0 0 0 2px #c07848,
+    0 0 10px rgba(192, 120, 72, 0.4);
+}
+
+.draft-summoner-picker {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  display: grid;
+  grid-template-columns: repeat(6, minmax(52px, 72px));
+  gap: 6px;
+  padding: 8px;
+  background: rgba(255, 248, 238, 0.96);
+  border: 1px solid rgba(107, 74, 58, 0.3);
+  border-radius: 6px;
+  box-shadow: 0 8px 20px rgba(40, 20, 10, 0.28);
+  z-index: 8;
+}
+
+.draft-summoner-picker[hidden] {
+  display: none !important;
+}
+
+.draft-summoner-pick {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 0;
+  padding: 0 0 133.333%;
+  border: 1px solid rgba(107, 74, 58, 0.28);
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  background: #f3e6d2;
+}
+
+.draft-summoner-pick img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.draft-summoner-pick.is-selected {
+  box-shadow: 0 0 0 2px #c07848;
+}
+
+.draft-summoner-pick.is-selected::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgba(220, 55, 55, 0.9);
+  border-radius: inherit;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.draft-deckbuild-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex: none;
+  position: relative;
+}
+
+.draft-deckbuild-lock {
+  flex: none;
+  white-space: nowrap;
+}
+
+.draft-deckbuild-lock:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.draft-deckbuild-exit {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  flex: none;
+  white-space: nowrap;
+}
+
+.draft-selected-grid {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-rows: repeat(2, auto);
+  gap: 0;
+  align-items: stretch;
+  min-width: 0;
+  width: 100%;
+}
+
+.draft-selected-grid .draft-deckbuild-card {
+  border-radius: 0;
+  box-shadow: none;
+  background: rgba(255, 248, 238, 0.45);
+}
+
+.draft-selected-grid .draft-deckbuild-card.is-empty {
+  cursor: default;
+  background: rgba(255, 248, 238, 0.35);
+  box-shadow: none;
+  border: none;
+}
+
+.draft-selected-grid .draft-deckbuild-card.is-empty::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1px dashed rgba(107, 74, 58, 0.22);
+  border-radius: 0;
+  pointer-events: none;
+}
+
+.draft-selected-grid .draft-deckbuild-card.is-picked,
+.draft-selected-grid .draft-deckbuild-card.is-in-deck {
+  box-shadow: none;
+}
+
+.draft-selected-grid .draft-deckbuild-card.is-picked::before,
+.draft-selected-grid .draft-deckbuild-card.is-in-deck::before {
+  border-radius: 0;
+  border-width: 2px;
+}
+
+.draft-selected-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 15px;
+  color: var(--wood-deep, #3a2418);
+  background: rgba(255, 248, 238, 0.72);
+  border: 1px solid rgba(107, 74, 58, 0.22);
+  border-radius: 6px;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.draft-selected-bar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.draft-selected-bar b {
+  margin-left: 6px;
+  font-weight: 700;
+}
+
+.draft-deckedit-pool {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px !important;
+  overflow: hidden;
+}
+
+.draft-deckbuild-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--wood-deep, #3a2418);
+  line-height: 1.35;
+}
+
+.draft-deckbuild-count {
+  font-size: 18px;
+}
+
+.draft-deckbuild-count b {
+  margin: 0 4px 0 2px;
+  font-weight: 800;
+}
+
+.draft-deckbuild-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  grid-auto-rows: max-content;
+  gap: 8px;
+  width: 100%;
+  align-content: start;
+  align-items: start;
+}
+
+.draft-deckbuild-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 0;
+  padding: 0 0 133.333%;
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  background: #f3e6d2;
+  box-shadow: 0 1px 3px rgba(40, 20, 10, 0.2);
+  align-self: start;
+}
+
+.draft-deckbuild-card img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 상단 선택 칸: 픽은 빨간 강조 */
+.draft-selected-grid .draft-deckbuild-card.is-picked {
+  z-index: 2;
+  box-shadow:
+    0 0 14px rgba(220, 55, 55, 0.75),
+    0 6px 14px rgba(0, 0, 0, 0.45);
+}
+
+.draft-selected-grid .draft-deckbuild-card.is-picked::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3px solid rgba(220, 55, 55, 0.95);
+  border-radius: inherit;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* 하단 풀: 내 픽·선택 / 밴·상대 픽 → 흐림 */
+.draft-deckbuild-grid .draft-deckbuild-card.is-in-deck,
+.draft-deckbuild-grid .draft-deckbuild-card.is-picked,
+.draft-deckbuild-grid .draft-deckbuild-card.is-unavailable {
+  filter: grayscale(0.85) brightness(0.62);
+}
+
+.draft-deckbuild-grid .draft-deckbuild-card.is-in-deck::after,
+.draft-deckbuild-grid .draft-deckbuild-card.is-picked::after,
+.draft-deckbuild-grid .draft-deckbuild-card.is-unavailable::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(42, 26, 18, 0.22);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.draft-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: rgba(255, 248, 238, 0.45);
+  border: 1px solid rgba(107, 74, 58, 0.22);
+}
+
+.draft-tray--blue {
+  background: rgba(210, 230, 255, 0.4);
+}
+
+.draft-tray--red {
+  position: relative;
+  background: rgba(255, 220, 215, 0.42);
+}
+
+.draft-tray--red .draft-leave-btn {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 2;
+  white-space: nowrap;
+}
+
+.draft-tray--red .draft-tray-name {
+  padding-right: 5.5em;
+}
+
+/* 닉네임(위) → 밴/픽 글자+이미지 한 줄 (가로는 꽉 채움) */
+.draft-tray-name {
+  display: block;
+  font-size: 21px; /* 14px × 1.5 */
+  font-weight: 700;
+  color: var(--wood-deep);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.draft-tray-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 28px;
+  width: 100%;
+  min-width: 0;
+}
+
+.draft-slot-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+
+.draft-slot-group--ban {
+  flex: 2 1 0;
+}
+
+.draft-slot-group--pick {
+  flex: 5 1 0;
+}
+
+.draft-slot-label {
+  font-size: 20px; /* 13px × 1.5 */
+  font-weight: 700;
+  color: var(--wood-deep);
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.draft-ban-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.draft-pick-slots {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.draft-ban-slot,
+.draft-pick-slot {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: rgba(255, 248, 238, 0.7);
+  border: 1px solid rgba(107, 74, 58, 0.35);
+  border-radius: 4px;
+}
+
+.draft-ban-slot img,
+.draft-pick-slot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.draft-ban-slot.is-empty::after,
+.draft-pick-slot.is-empty::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1px dashed rgba(107, 74, 58, 0.28);
+  border-radius: 3px;
+}
+
+.draft-ban-slot.is-active,
+.draft-pick-slot.is-active {
+  box-shadow: 0 0 0 2px #c07848, 0 0 8px rgba(192, 120, 72, 0.35);
+  border-color: #c07848;
+}
+
+.draft-ban-slot.is-pending,
+.draft-pick-slot.is-pending {
+  opacity: 0.72;
+}
+
+
+.draft-pick-slot .draft-slot-cap {
+  display: none;
+}
+
+.draft-done {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: rgba(70, 45, 30, 0.35);
+}
+
+.draft-done[hidden] {
+  display: none !important;
+}
+
+.draft-done-card {
+  width: min(420px, 92vw);
+  padding: 22px 24px !important;
+  text-align: center;
+}
+
+.draft-done-card h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  color: var(--wood-deep);
+}
+
+.draft-done-card p {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.draft-coin {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: rgba(70, 45, 30, 0.4);
+}
+
+.draft-coin[hidden] {
+  display: none !important;
+}
+
+.draft-coin-card {
+  width: min(420px, 92vw);
+  padding: 22px 24px !important;
+  text-align: center;
+}
+
+.draft-coin-img {
+  width: 120px;
+  height: 120px;
+  object-fit: contain;
+  margin: 0 auto 12px;
+  display: block;
+}
+
+.draft-coin-card h2 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  color: var(--wood-deep);
+}
+
+.draft-coin-card p {
+  margin: 0 0 16px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  white-space: pre-line;
+}
+
+.draft-coin-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}

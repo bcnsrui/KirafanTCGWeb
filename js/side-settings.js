@@ -16,7 +16,7 @@ export function setupSideTabs() {
 }
 
 export function setupSideVolume() {
-  for (const kind of ["voice", "bgm"]) {
+  for (const kind of ["voice", "sfx", "bgm"]) {
     const slider = document.getElementById(`volume-${kind}`);
     const label = document.getElementById(`volume-${kind}-value`);
     if (!slider || !label) continue;
