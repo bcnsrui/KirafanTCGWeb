@@ -3,7 +3,7 @@
 export const BAN_COUNT = 2;
 export const PICK_COUNT = 5;
 /** 매 선택 후 해당 플레이어에게 더해 주는 시간(및 초기 시간) */
-export const TURN_MS = 15000;
+export const TURN_MS = 20000;
 /** 밴픽 이후 덱 구성 제한 시간 */
 export const DECKBUILD_MS = 180000;
 

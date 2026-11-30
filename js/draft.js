@@ -19,7 +19,7 @@ import {
   DECKBUILD_MS,
   TURN_MS,
   normalizeDraft,
-} from "./draft-state.js?v=6";
+} from "./draft-state.js?v=turn20";
 import { saveMatch } from "./match-store.js";
 
 const NICK_STORE = "kirafan.server.nick";
@@ -220,7 +220,7 @@ async function pushDraft(next) {
 }
 
 /**
- * 선택 확정 후 시간은행: 남은 시간 + 15초를 해당 사이드에 저장하고
+ * 선택 확정 후 시간은행: 남은 시간 + TURN_MS(20초)를 해당 사이드에 저장하고
  * 다음 차례 사이드의 timeLeft로 turnEndsAt 설정
  * @param {number} [remainingMs] 타임아웃 시 0을 넘겨 남은 시간을 고정
  */
