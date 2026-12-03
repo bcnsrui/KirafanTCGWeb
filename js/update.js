@@ -203,6 +203,12 @@ function fileSource(rel, info) {
   return info?.source || (rel.startsWith("pics/") ? "pics" : rel.startsWith("sound/") ? "sound" : "data");
 }
 
+/** 언어 힌트 등 — 원격 파일·매니페스트 불일치 시 전체 부팅을 막지 않음 */
+function isSoftIntegrityPath(path) {
+  const p = String(path || "").replace(/\\/g, "/");
+  return /(?:^|\/)puzzle-hints\.json$/i.test(p);
+}
+
 function normalizeRel(rel) {
   if (rel.startsWith("data/") || rel.startsWith("pics/") || rel.startsWith("sound/")) return rel;
   return `data/${rel}`;
@@ -442,7 +448,7 @@ export async function checkAndApplyUpdates(onProgress, options = {}) {
       let lastErr = null;
       for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
-          await deleteStored(path);
+          // 검증 전에 삭제하지 않음 — 원격이 매니페스트와 어긋나도 기존 정상 파일 유지
           const buf = await fetchFreshBuffer(path, source, info, attempt);
           const hash = await sha256(buf);
           if (hash !== info.sha256) throw new Error("무결성 불일치");
@@ -453,7 +459,6 @@ export async function checkAndApplyUpdates(onProgress, options = {}) {
           break;
         } catch (err) {
           lastErr = err;
-          await deleteStored(path);
           onProgress?.({
             status: "downloading",
             message: attempt < maxAttempts ? `재시도 ${path}` : path,
@@ -507,8 +512,20 @@ export async function checkAndApplyUpdates(onProgress, options = {}) {
     }
 
     if (failed.length) {
-      const [path, , err] = failed[0];
-      throw new Error(`${path}: ${err?.message || err}`);
+      // 원격 매니페스트·파일 어긋남(예: puzzle-hints)만 남은 경우 부팅은 계속
+      const soft = [];
+      const hard = [];
+      for (const row of failed) {
+        if (isSoftIntegrityPath(row[0])) soft.push(row);
+        else hard.push(row);
+      }
+      for (const [path, , err] of soft) {
+        console.warn(`[update] optional skip ${path}:`, err?.message || err);
+      }
+      if (hard.length) {
+        const [path, , err] = hard[0];
+        throw new Error(`${path}: ${err?.message || err}`);
+      }
     }
   } finally {
     window.__kirafanUpdating = prevUpdating;

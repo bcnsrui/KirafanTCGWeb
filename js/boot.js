@@ -11,7 +11,7 @@ import {
   manifestRevisionToken,
   metaGet,
   reloadToDiskShell,
-} from "./update.js?v=bootWaitAll2";
+} from "./update.js?v=integritySoft1";
 import { invoke, isTauri } from "./runtime.js";
 import {
   defaultDataPath,

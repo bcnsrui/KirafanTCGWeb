@@ -1,26 +1,26 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-30T13:46:38Z",
+  "generatedAt": "2026-12-03T15:57:26Z",
   "files": {
     "admin.html": {
       "sha256": "c14bc46d02f56967b1a1e327de9326925781fb4cb4f1d8cb675b78af37afc05c",
       "size": 4443
     },
     "ai.html": {
-      "sha256": "d8b151687540aad67af6c1b570f1b6b0da64f6f7c7f92f5a12255fd659dc996b",
-      "size": 5705
+      "sha256": "dcb4b19e2baf05891ab7b058e7cfe8bd84a4070876674bdde6781ccc9ec0e4e9",
+      "size": 5698
     },
     "deck.html": {
       "sha256": "8733e789654c4e5507e12738aeda44087cbf7e7ea824791936bed6c8d2e28633",
       "size": 7660
     },
     "draft.html": {
-      "sha256": "ab35308c8a490115ca17733939747760d0ec833b35c43c65a51795fdfc15601a",
-      "size": 9596
+      "sha256": "7a02027f2117523f1d129686cae4f9b9cf1a8b2d1d3d242070ec29321e454bad",
+      "size": 9603
     },
     "game.html": {
-      "sha256": "d5245ccea2e977a5162d0612f7e5816b2d35b7496304df47c321dd6274032342",
-      "size": 10458
+      "sha256": "5ecafb6f10906f7d1045ff4eb1b4d44f7adab45be923b168d7691f68315a773e",
+      "size": 10459
     },
     "index.html": {
       "sha256": "500e5c34c8c4792c4faeaeff8a5ba99cfe56ae683be96ad9df0159407aa7e980",
@@ -47,8 +47,8 @@
       "size": 2965
     },
     "css/ai.css": {
-      "sha256": "d936d6780c43864b31e145a5cd882c9ec56d0383104706f2ca277c35b45b8cf1",
-      "size": 6288
+      "sha256": "3c014cebbbb6260b9ac3f4423bd2e846f340b81c5db9fd611db7f5192ae7c062",
+      "size": 6427
     },
     "css/deck.css": {
       "sha256": "d716c483c6f02938f5830c3db72bc245742f820902401a34c458aac0793f1a3f",
@@ -59,8 +59,8 @@
       "size": 19503
     },
     "css/game.css": {
-      "sha256": "b2766afc3f1e7c9726f0e3c438ff06af34fd7195d154da3f778b1c7d701bf07d",
-      "size": 59922
+      "sha256": "304bc460e0dfcfda0c03934073142930c96d10ec86cb403eed07ec2ae3bbbd1c",
+      "size": 61647
     },
     "css/records.css": {
       "sha256": "4cc8a483edf1e502b7544fdbef7be5cc4f5b68395f66f6aef1edb7499b81340c",
@@ -87,16 +87,16 @@
       "size": 4822
     },
     "js/ai.js": {
-      "sha256": "8313eec5125e3ceac34046bb039f1d71243a326e378f30e7379b2dad1cfb3af1",
-      "size": 18150
+      "sha256": "69f6ae64dc7f607505634795787c02de0ddc6b552f68e7ca42238c30f8962183",
+      "size": 20411
     },
     "js/auth.js": {
       "sha256": "5e7fa3ad7e2d5e24b6ffbc1f5b4cbf7d8b79025e890370e2b05fc6c5d22651b1",
       "size": 7342
     },
     "js/boot.js": {
-      "sha256": "d88428857859127603954d1972716350b7eb8422beed657578b449e6d6a516f2",
-      "size": 13419
+      "sha256": "c096afcb98d5d29b6791599c454c0b776f5e0c25f25c6048b5cdf95e4ef69000",
+      "size": 13421
     },
     "js/config.js": {
       "sha256": "fa9968fc9d44c1415d8b724efcc9b6aa06413a155ae121ed5299ae56cd6130db",
@@ -119,12 +119,12 @@
       "size": 4042
     },
     "js/draft.js": {
-      "sha256": "994ad2a8df52a8c02bdb507fb64d48853291f34e0499a3400f952b71d44cb3ec",
-      "size": 52433
+      "sha256": "c94222c4e78ce3ed7064b39891a96b0bccc5c68c711f7ef9fe654cb4def08510",
+      "size": 61634
     },
     "js/game.js": {
-      "sha256": "9617625bec2a9f0a44fae425f45167d17554f75be3a3030262a49ce3f36fd853",
-      "size": 227024
+      "sha256": "d35b53e0ddedc72fc57894e4aaa00bd0059639131e95fcd4835b78e96b010b8f",
+      "size": 243972
     },
     "js/i18n.js": {
       "sha256": "f228a12d6b229ed497950da67f388233316b10f73f37cff76b6193920d44544b",
@@ -179,7 +179,7 @@
       "size": 5119
     },
     "js/room.js": {
-      "sha256": "377dab7245bae3d546b848ea0bc12821d993866b9ff0b0cc8fd1b65ab78baf3d",
+      "sha256": "16224172b87d8217bb11fd43d3226089a5b9d9fa7f68a033e4c0cf0243c50e01",
       "size": 42700
     },
     "js/runtime.js": {
@@ -187,7 +187,7 @@
       "size": 402
     },
     "js/server.js": {
-      "sha256": "a49d611b868f99c0c6291a83f3db8434c909d752a691d9250856bb5f098111df",
+      "sha256": "728d62235eee20bfcc70aeb4417e6d1db20092e32c6b90ec50689d259a0c809f",
       "size": 7433
     },
     "js/side-settings.js": {
@@ -207,8 +207,8 @@
       "size": 7588
     },
     "js/ui-i18n.js": {
-      "sha256": "a6aca2ee960f26ce5d09199796e199277e11776a54e70f649fe82946ca156b2f",
-      "size": 82816
+      "sha256": "24735f4804e9f2b2c12189637a17a531a3a6fa6d2fa324dda3a7c29888531f91",
+      "size": 83750
     },
     "js/ui.js": {
       "sha256": "4dab15ca2a944401f6a17e10d764c6c1728044ca7d0780a1ad5c037ff928322f",
@@ -219,8 +219,8 @@
       "size": 405
     },
     "js/update.js": {
-      "sha256": "1a8fa692b86ec1c4b0cf02197f3e7997ce361fd78b0abf66e6efb195f91f04e1",
-      "size": 29312
+      "sha256": "83203d557bc6712f162d2580ae9360a0c1ea041ec4e18a72af8439463c8d5829",
+      "size": 30047
     },
     "js/ai/agent.js": {
       "sha256": "51e582800a979b06a47e78e309d3891d416994794c6baec1fb781aa6b91eb497",
@@ -263,20 +263,20 @@
       "size": 5132
     },
     "js/engine/actions.js": {
-      "sha256": "58e6bac486e800633a23d29dde8489c90cd8108ecc1492e5d762a417f55ac36b",
-      "size": 8731
+      "sha256": "a9da8f5f15fb8821a823c72ac89abb55e45efbec40132047ee48c17f96c7c162",
+      "size": 8981
     },
     "js/engine/duel.js": {
       "sha256": "b34dfe47ec722a557088ff741d863cf95cb8ded3cc856ed38df7e580f8985181",
       "size": 20404
     },
     "js/engine/flow.js": {
-      "sha256": "cef088cc05efd9a246c932a1512c3846f529ad5c394ce50eefc3b88b00c32828",
-      "size": 38168
+      "sha256": "f0a821ed98fd4c01b5a97edeb899de71fa81e060a6726f732022e26d5ae5fe20",
+      "size": 38480
     },
     "js/engine/index.js": {
-      "sha256": "9916f924905a3b9602426dbf41b3ae3c97dada57c05c21ca2b41fadb8d10441f",
-      "size": 2230
+      "sha256": "1816ae9268623b325529f29b8b18056d967f8a4ee1819c1bf67ec50f84922b37",
+      "size": 2226
     },
     "js/engine/players.js": {
       "sha256": "99eb43e28e7add04deddf613f354dc23946ae801692bbb53855cbeba2cea1e72",
