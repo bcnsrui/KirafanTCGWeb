@@ -1,7 +1,8 @@
 import { API_BASE, EXE_DOWNLOAD_URL, VERSION } from "./config.js";
 import { toast } from "./ui.js";
 import { runBootSequence } from "./boot.js?v=bootWaitAll2";
-import { isTauri } from "./runtime.js";
+import { isTauri, installFullscreenHotkeys } from "./runtime.js?v=fsHotkey1";
+installFullscreenHotkeys();
 import { loadSounds, playBgm, setVolume, volume } from "./sound.js";
 import "./local-assets.js?v=4";
 import { applyI18n, t } from "./ui-i18n.js?v=i18n35";

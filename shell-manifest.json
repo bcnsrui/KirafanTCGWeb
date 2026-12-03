@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-03T15:57:26Z",
+  "generatedAt": "2026-12-03T16:06:34Z",
   "files": {
     "admin.html": {
       "sha256": "c14bc46d02f56967b1a1e327de9326925781fb4cb4f1d8cb675b78af37afc05c",
@@ -95,8 +95,8 @@
       "size": 7342
     },
     "js/boot.js": {
-      "sha256": "c096afcb98d5d29b6791599c454c0b776f5e0c25f25c6048b5cdf95e4ef69000",
-      "size": 13421
+      "sha256": "ae76f3e20c98fb24728c07977743cfbbe827dc927acb1a60c73cdac9d9d1bdc0",
+      "size": 13488
     },
     "js/config.js": {
       "sha256": "fa9968fc9d44c1415d8b724efcc9b6aa06413a155ae121ed5299ae56cd6130db",
@@ -143,16 +143,16 @@
       "size": 1542
     },
     "js/main.js": {
-      "sha256": "95e9f16bc28bb6dfae458ac57d697ba564d9fd6c8ed9c7a7a525928e69fc02d3",
-      "size": 5707
+      "sha256": "c9f5bd028e3b33dc39217b41f39c04a4a42855f34557ee07846248505691c1d7",
+      "size": 5773
     },
     "js/match-store.js": {
       "sha256": "963779dd199c0a4678761870c4d1c1e277b81a1f57052f295eb5f1c77ff2d867",
       "size": 1799
     },
     "js/presence.js": {
-      "sha256": "4f061d3b10695196385684a67b1fd2226cbe058a42bc8e2c6e6e9ada3fea7d32",
-      "size": 1838
+      "sha256": "f637dc4b7e78bdc3b859cf8502e34376ef0b65e1cb3bb184d1c49194f4ebb528",
+      "size": 1935
     },
     "js/puzzle-list.js": {
       "sha256": "94730595fea8b55dde78607fa5478b68086f70620b7d8eaac8bbf34966f8bc79",
@@ -183,8 +183,8 @@
       "size": 42700
     },
     "js/runtime.js": {
-      "sha256": "e16a0b6f41bb9cdfcb575743a527164dbd4e877574716cd017426289add796a3",
-      "size": 402
+      "sha256": "ea4331f5148372eb3536c1f227fa7e203abb9f5ae943c607a4da9e72ed98ef8a",
+      "size": 1174
     },
     "js/server.js": {
       "sha256": "728d62235eee20bfcc70aeb4417e6d1db20092e32c6b90ec50689d259a0c809f",
@@ -219,8 +219,8 @@
       "size": 405
     },
     "js/update.js": {
-      "sha256": "83203d557bc6712f162d2580ae9360a0c1ea041ec4e18a72af8439463c8d5829",
-      "size": 30047
+      "sha256": "fb3673dd9a7977e41e2b00f9805784d72d3ca11da34f03b68b313f9eac312556",
+      "size": 30073
     },
     "js/ai/agent.js": {
       "sha256": "51e582800a979b06a47e78e309d3891d416994794c6baec1fb781aa6b91eb497",

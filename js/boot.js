@@ -11,14 +11,16 @@ import {
   manifestRevisionToken,
   metaGet,
   reloadToDiskShell,
-} from "./update.js?v=integritySoft1";
-import { invoke, isTauri } from "./runtime.js";
+} from "./update.js?v=integritySoft2";
+import { invoke, isTauri, installFullscreenHotkeys } from "./runtime.js?v=fsHotkey1";
 import {
   defaultDataPath,
   setDataPath,
 } from "./storage.js";
 import { getLang, setLang } from "./lang.js";
 import { applyI18n, t } from "./ui-i18n.js?v=i18n35";
+
+installFullscreenHotkeys();
 
 const BOOT_DONE_KEY = "kirafan-boot-done";
 /** After one successful check, main-menu round-trips in this tab must not re-run. */

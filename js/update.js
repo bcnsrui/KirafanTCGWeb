@@ -203,10 +203,13 @@ function fileSource(rel, info) {
   return info?.source || (rel.startsWith("pics/") ? "pics" : rel.startsWith("sound/") ? "sound" : "data");
 }
 
-/** 언어 힌트 등 — 원격 파일·매니페스트 불일치 시 전체 부팅을 막지 않음 */
+/**
+ * data/* 원격 파일·매니페스트 CDN 어긋남 시 부팅을 막지 않음.
+ * pics/sound 는 계속 hard-fail (팩 복구 대상).
+ */
 function isSoftIntegrityPath(path) {
   const p = String(path || "").replace(/\\/g, "/");
-  return /(?:^|\/)puzzle-hints\.json$/i.test(p);
+  return p.startsWith("data/");
 }
 
 function normalizeRel(rel) {

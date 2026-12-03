@@ -1,6 +1,8 @@
 /* Live concurrent presence: heartbeat while the tab is open; leave on close. */
 
 import { API_BASE } from "./config.js";
+import { installFullscreenHotkeys } from "./runtime.js?v=fsHotkey1";
+installFullscreenHotkeys();
 
 const SID_KEY = "kirafan.presence.id";
 const INTERVAL_MS = 20000;
