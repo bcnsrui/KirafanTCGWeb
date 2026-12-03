@@ -733,6 +733,7 @@ export async function checkAndApplyShellUpdates(onProgress) {
   }
 
   let updated = 0;
+  let softSkipped = 0;
   for (let i = 0; i < need.length; i++) {
     const [rel, info, diskRel] = need[i];
     onProgress?.({
@@ -743,21 +744,32 @@ export async function checkAndApplyShellUpdates(onProgress) {
       total: need.length,
       updated,
     });
-    const url = bustRemoteCache(shellFileUrl(rel));
-    const res = await fetch(url, { cache: "no-store" });
-    if (!res.ok) throw new Error(`${rel}: HTTP ${res.status}`);
-    const buf = await res.arrayBuffer();
-    const hash = await sha256(buf);
-    if (hash !== info.sha256) throw new Error(`${rel}: 무결성 불일치`);
-    await writeStored(diskRel, buf, hash, guessType(rel));
-    updated++;
+    try {
+      const url = bustRemoteCache(shellFileUrl(rel));
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = await res.arrayBuffer();
+      const hash = await sha256(buf);
+      if (hash !== info.sha256) throw new Error("무결성 불일치");
+      await writeStored(diskRel, buf, hash, guessType(rel));
+      updated++;
+    } catch (err) {
+      // CDN이 manifest보다 늦게 갱신되면 개별 UI 파일만 건너뛰고 부팅 유지
+      softSkipped++;
+      console.warn(`[shell] skip ${rel}:`, err?.message || err);
+    }
   }
 
-  shellMetaSet(manifest);
-  return report("ok", updated ? `UI ${updated}개 갱신` : "UI 최신", {
+  if (updated) shellMetaSet(manifest);
+  else if (!softSkipped) shellMetaSet(manifest);
+  return report("ok", updated
+    ? `UI ${updated}개 갱신`
+    : softSkipped
+      ? `UI 일부 보류 (${softSkipped}) — 이전 파일 유지`
+      : "UI 최신", {
     checked: entries.length,
     updated,
-    needReload: true,
+    needReload: updated > 0,
     revision,
   });
 }

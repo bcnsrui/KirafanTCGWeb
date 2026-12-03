@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-03T16:06:34Z",
+  "generatedAt": "2026-12-03T16:08:42Z",
   "files": {
     "admin.html": {
       "sha256": "c14bc46d02f56967b1a1e327de9326925781fb4cb4f1d8cb675b78af37afc05c",
@@ -219,8 +219,8 @@
       "size": 405
     },
     "js/update.js": {
-      "sha256": "fb3673dd9a7977e41e2b00f9805784d72d3ca11da34f03b68b313f9eac312556",
-      "size": 30073
+      "sha256": "a7a0b4ed623a78a961396a9cb0a28e3443f00ac1b02d28a9ca94f1b7d8f1945e",
+      "size": 30482
     },
     "js/ai/agent.js": {
       "sha256": "51e582800a979b06a47e78e309d3891d416994794c6baec1fb781aa6b91eb497",
