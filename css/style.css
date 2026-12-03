@@ -23,7 +23,7 @@
   --fhd-scale: 1;
   /* Main-menu 5-card strip (contain-scaled like the duel field) */
   --home-scale: 1;
-  --side-column: 420px;
+  --side-column: 380px;
   --ui-btn: url("../assets/ui/CommonButton.png?v=rim1");
   --ui-btn-push: url("../assets/ui/CommonButtonPush.png?v=rim1");
   --ui-ribbon: url("../assets/ui/이름표.png");

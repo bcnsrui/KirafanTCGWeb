@@ -141,8 +141,9 @@ Object.assign(Duel.prototype, {
     this.emit("shuffle", { player: p });
   },
 
-  /** onto the field: the monster zones (a creamate's battle zone, the summoner's extra monster zone) */
-  specialSummon(cards, sumplayer, targetPlayer, pos, re = null, procedure = false) {
+  /** onto the field: the monster zones (a creamate's battle zone, the summoner's extra monster zone).
+   *  preferredSeq: 드래그 소환 등으로 고른 슬롯 (비어 있을 때만 사용) */
+  specialSummon(cards, sumplayer, targetPlayer, pos, re = null, procedure = false, preferredSeq = null) {
     const C = this.C;
     const summoned = [];
     for (const c of this.inOperationOrder(cards)) {
@@ -150,7 +151,9 @@ Object.assign(Duel.prototype, {
       const zones = this.freeZones(targetPlayer, C.LOCATION_MZONE)
         .filter((s) => s < 5 || c.isType(C.TYPE_EXTRA));   // (the extra monster zones: the summoner)
       if (!zones.length) continue;
-      this.move(c, C.LOCATION_MZONE, { player: targetPlayer, seq: zones[0], pos: pos || C.POS_FACEUP_ATTACK,
+      const want = preferredSeq == null ? null : Number(preferredSeq);
+      const seq = (want != null && zones.includes(want)) ? want : zones[0];
+      this.move(c, C.LOCATION_MZONE, { player: targetPlayer, seq, pos: pos || C.POS_FACEUP_ATTACK,
         reason: C.REASON_SPSUMMON | (procedure ? C.REASON_RULE : C.REASON_EFFECT), rp: sumplayer, re });
       c.summonTurn = this.turn;
       summoned.push(c);

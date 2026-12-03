@@ -4,13 +4,12 @@ import {
 } from "./decks.js";
 import { loadSounds, playBgm } from "./sound.js";
 import { saveMatch } from "./match-store.js";
-import { applyI18n, t } from "./ui-i18n.js?v=i18n27";
+import { applyI18n, t } from "./ui-i18n.js?v=i18n58";
 import { mediaUrl } from "./local-assets.js";
-import { bindFhdStage } from "./stage-scale.js?v=14";
 import { clearLocalDevCaches } from "./dev-cache.js?v=1";
 import { setupSideSettings } from "./side-settings.js";
 
-bindFhdStage();
+// Fluid edge-to-edge like duel / arena (no FHD letterbox).
 await clearLocalDevCaches();
 
 function setPic(el, rel) {
@@ -22,6 +21,7 @@ const CHOICE_STORE = "kirafan.aiMatch";   // { level, aiDeck, myDeck, deckSource
 const MY_DECK = "mine:";                  // option values: "mine:<name>" or "ai:<name>"
 const AI_DECK = "ai:";
 const CUSTOM = "custom";
+const ARENA = "arena";                    // 아레나전: 밴픽 후 최신 AI와 대전
 
 function levelText(level) {
   return t(`ai.level.${level}`);
@@ -47,15 +47,20 @@ function customNames() {
 }
 
 function deckSourceTabs() {
-  return [...aiLevels(), CUSTOM];
+  return [...aiLevels(), CUSTOM, ARENA];
 }
 
 function isCustomSource(source = choice.deckSource) {
   return source === CUSTOM;
 }
 
+function isArenaSource(source = choice.deckSource) {
+  return source === ARENA;
+}
+
 function normalizeDeckSource(raw, fallbackLevel = choice.level) {
   if (raw === CUSTOM || raw === "custom") return CUSTOM;
+  if (raw === ARENA || raw === "arena") return ARENA;
   const n = Number(raw);
   if (aiLevels().includes(n)) return n;
   if (raw === "level" || raw === "all" || raw == null) {
@@ -153,6 +158,7 @@ function myDeck() {
 }
 
 function entriesForSource(source) {
+  if (isArenaSource(source)) return [];
   if (isCustomSource(source)) {
     return customNames().map((name) => ({
       key: MY_DECK + name,
@@ -180,7 +186,7 @@ function firstKeyForSource(source) {
 }
 
 function ensureOppInSource() {
-  if (isRandomOpp()) return;
+  if (isArenaSource() || isRandomOpp()) return;
   const keys = new Set(entriesForSource(choice.deckSource).map((e) => e.key));
   const current = normalizeOppKey(choice.aiDeck);
   if (current && keys.has(current)) {
@@ -211,6 +217,7 @@ function renderRecipe(title, deck, { random = false, level = null } = {}) {
   const summoner = document.getElementById("recipe-summoner");
   const grid = document.getElementById("recipe-grid");
   recipe?.classList.toggle("recipe-is-random", random);
+  recipe?.classList.remove("recipe-is-arena");
   if (random) {
     document.getElementById("recipe-title").textContent = "";
     document.getElementById("recipe-counts").textContent = "";
@@ -249,8 +256,10 @@ function renderLevels() {
     button.addEventListener("click", () => {
       if (choice.level === level) return;
       choice.level = level;
-      choice.deckSource = level;
-      if (!choice.randomOpp) choice.aiDeck = firstKeyForSource(level);
+      if (!isArenaSource()) {
+        choice.deckSource = level;
+        if (!choice.randomOpp) choice.aiDeck = firstKeyForSource(level);
+      }
       render();
     });
     return button;
@@ -265,11 +274,15 @@ function renderDeckSources() {
     button.type = "button";
     button.className = "deck-source-tab";
     button.classList.toggle("on", choice.deckSource === source);
-    button.textContent = source === CUSTOM ? t("ai.deckSource.custom") : t("ai.levelN", { n: source });
+    button.textContent = source === CUSTOM
+      ? t("ai.deckSource.custom")
+      : source === ARENA
+        ? t("ai.deckSource.arena")
+        : t("ai.levelN", { n: source });
     button.addEventListener("click", () => {
       if (choice.deckSource === source) return;
       choice.deckSource = source;
-      if (source === CUSTOM) choice.randomOpp = false;
+      if (source === CUSTOM || source === ARENA) choice.randomOpp = false;
       ensureOppInSource();
       render();
     });
@@ -278,8 +291,12 @@ function renderDeckSources() {
 }
 
 function renderAiDecks() {
-  const entries = entriesForSource(choice.deckSource);
   const host = document.getElementById("ai-deck-choices");
+  if (isArenaSource()) {
+    host.replaceChildren();
+    return;
+  }
+  const entries = entriesForSource(choice.deckSource);
   if (!entries.length) {
     const empty = document.createElement("p");
     empty.className = "recipe-empty";
@@ -318,13 +335,26 @@ function renderAiDecks() {
 function renderRandomButton() {
   const btn = document.getElementById("random-opp");
   const onStep1 = step === 1;
-  btn.hidden = !onStep1;
-  if (!onStep1) return;
+  btn.hidden = !onStep1 || isArenaSource();
+  btn.classList.remove("arena-note");
+  if (!onStep1 || isArenaSource()) return;
   const custom = isCustomSource();
   btn.disabled = custom;
   btn.classList.toggle("on", isRandomOpp());
   btn.textContent = t("ai.randomToggle");
   btn.title = custom ? t("ai.deckSource.custom") : t("ai.randomToggle");
+}
+
+function startArena() {
+  const levels = aiLevels();
+  if (!levels.includes(choice.level)) {
+    choice.level = levels[levels.length - 1] ?? levels[0] ?? 4;
+  }
+  choice.deckSource = ARENA;
+  choice.randomOpp = false;
+  remember();
+  const q = new URLSearchParams({ demo: "1", arena: "1", level: String(choice.level) });
+  location.href = `draft.html?${q}`;
 }
 
 function option(value, text) {
@@ -364,26 +394,48 @@ function render() {
   if (step === 1) {
     renderLevels();
     renderDeckSources();
-    ensureOppInSource();
-    renderAiDecks();
-    const picked = oppDeck();
-    if (picked?.kind === "random") {
-      renderRecipe("", null, { random: true, level: picked.level });
-    } else {
-      renderRecipe(oppTitle(picked), picked?.deck || null);
-    }
-    const oppNote = document.getElementById("opp-deck-note");
-    const problems = oppProblems(picked);
-    if (problems.length) {
-      oppNote.hidden = false;
-      oppNote.textContent = t("ai.invalidDeck", { why: problems.join(" · ") });
-      oppNote.classList.add("bad");
-    } else {
+    if (isArenaSource()) {
+      renderAiDecks();
+      {
+        const recipe = document.querySelector(".recipe");
+        recipe?.classList.add("recipe-is-random", "recipe-is-arena");
+        const n = choice.level ?? aiLevels()[aiLevels().length - 1] ?? 4;
+        document.getElementById("recipe-title").textContent = t("ai.arenaTitle", { n });
+        document.getElementById("recipe-counts").textContent = "";
+        document.getElementById("recipe-summoner").replaceChildren();
+        const msg = document.createElement("p");
+        msg.className = "recipe-random";
+        msg.textContent = t("ai.arenaBlurb");
+        document.getElementById("recipe-grid").replaceChildren(msg);
+      }
+      const oppNote = document.getElementById("opp-deck-note");
       oppNote.hidden = true;
       oppNote.textContent = "";
       oppNote.classList.remove("bad");
+      next.disabled = !choice.level;
+      next.textContent = t("ai.arenaStart");
+    } else {
+      ensureOppInSource();
+      renderAiDecks();
+      const picked = oppDeck();
+      if (picked?.kind === "random") {
+        renderRecipe("", null, { random: true, level: picked.level });
+      } else {
+        renderRecipe(oppTitle(picked), picked?.deck || null);
+      }
+      const oppNote = document.getElementById("opp-deck-note");
+      const problems = oppProblems(picked);
+      if (problems.length) {
+        oppNote.hidden = false;
+        oppNote.textContent = t("ai.invalidDeck", { why: problems.join(" · ") });
+        oppNote.classList.add("bad");
+      } else {
+        oppNote.hidden = true;
+        oppNote.textContent = "";
+        oppNote.classList.remove("bad");
+      }
+      next.disabled = problems.length > 0;
     }
-    next.disabled = problems.length > 0;
   } else {
     const pickedOpp = oppDeck();
     const opponent = document.getElementById("opponent");
@@ -447,6 +499,9 @@ async function start() {
     choice.level = Number(String(saved.aiDeck).slice(7));
     choice.deckSource = choice.level;
     choice.aiDeck = firstKeyForSource(choice.level);
+  } else if (saved.deckSource === ARENA || saved.deckSource === "arena") {
+    choice.deckSource = ARENA;
+    choice.randomOpp = false;
   } else if (savedKey?.startsWith(MY_DECK) && library.decks[savedKey.slice(MY_DECK.length)]) {
     choice.deckSource = CUSTOM;
     choice.randomOpp = false;
@@ -456,8 +511,9 @@ async function start() {
     choice.deckSource = normalizeDeckSource(saved.deckSource, choice.level);
     choice.aiDeck = firstKeyForSource(choice.deckSource);
   }
-  if (isCustomSource()) choice.randomOpp = false;
-  if (!choice.aiDeck || !entriesForSource(choice.deckSource).some((e) => e.key === choice.aiDeck)) {
+  if (isCustomSource() || isArenaSource()) choice.randomOpp = false;
+  if (!isArenaSource()
+    && (!choice.aiDeck || !entriesForSource(choice.deckSource).some((e) => e.key === choice.aiDeck))) {
     choice.aiDeck = firstKeyForSource(choice.deckSource);
   }
   choice.myDeck = saved.myDeck && (saved.myDeck.startsWith(MY_DECK)
@@ -473,13 +529,17 @@ async function start() {
     }
   });
   document.getElementById("random-opp").addEventListener("click", () => {
-    if (isCustomSource()) return;
+    if (isCustomSource() || isArenaSource()) return;
     choice.randomOpp = !choice.randomOpp;
     if (!choice.randomOpp) ensureOppInSource();
     render();
   });
   document.getElementById("next").addEventListener("click", () => {
     if (step === 1) {
+      if (isArenaSource()) {
+        startArena();
+        return;
+      }
       const picked = oppDeck();
       const problems = oppProblems(picked);
       if (problems.length) {

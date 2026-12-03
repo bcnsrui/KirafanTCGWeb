@@ -3,13 +3,16 @@
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-columns: var(--side-column) 1fr;
+  /* Fixed left (preview+info); right uses remaining width */
+  grid-template-columns: var(--side-column) minmax(0, 1fr);
   gap: 6px;
   padding: 6px;
 }
 
 .ai-page .side {
   grid-area: auto;
+  min-width: 0;
+  min-height: 0;
 }
 
 .ai-main {
@@ -366,6 +369,13 @@
   min-height: 0;
   padding: 0;
   border: none;
+}
+
+.recipe.recipe-is-arena .bar {
+  min-height: unset;
+  padding: inherit;
+  border: none;
+  border-bottom: 1px solid var(--panel-border);
 }
 
 .recipe-random {

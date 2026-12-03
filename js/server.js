@@ -2,7 +2,7 @@ import { toast } from "./ui.js";
 import { loadSounds, playBgm } from "./sound.js";
 import { fetchRooms, nickTakenInLobby, normalizeRooms, upsertRoom } from "./lobby-rooms.js";
 import { beaconPvpAway, fetchPvpDuel } from "./pvp.js?v=awayNick1";
-import { applyI18n, roomStatusLabel, t } from "./ui-i18n.js?v=i18n50";
+import { applyI18n, roomStatusLabel, t } from "./ui-i18n.js?v=i18n56";
 
 function roomModeLabel(mode) {
   return mode === "draft" ? t("server.mode.draft") : t("server.mode.standard");

@@ -5,8 +5,8 @@
  *
  * A player is { human?, ask(duel, decision) -> answer } (flow.js: the decisions and their answers). */
 import { Duel } from "./duel.js?v=startHand0";
-import "./actions.js?v=standby2";
-import "./flow.js?v=battleStartWindow1";
+import "./actions.js?v=summonSlot1";
+import "./flow.js?v=summonSlot1";
 import "./puzzle.js?v=standby2";
 import { createRuntime } from "./runtime.js?v=standby2";
 import { engineDataUrl, getLang } from "../lang.js";

@@ -331,11 +331,17 @@ export async function checkAndApplyUpdates(onProgress, options = {}) {
     }
     const have = await storedHash(path);
     if (have === info.sha256) continue;
-    // Header missing but file present: stamp expected hash (web/exe header mode — no rehash).
+    // Hash sidecar missing but file on disk: verify body (never trust partial downloads).
     if (have == null && info?.sha256 && await storedExists(path)) {
       try {
-        await stampStoredHash(path, info.sha256);
-        continue;
+        const buf = await readStored(path);
+        if (buf) {
+          const dig = await sha256(buf);
+          if (dig === info.sha256) {
+            await stampStoredHash(path, dig);
+            continue;
+          }
+        }
       } catch { /* fall through → redownload */ }
     }
     // 어긋난 로컬/캐시만 지우고 다시 받음 (시크릿=빈 캐시와 같은 출발점)
@@ -682,8 +688,14 @@ export async function checkAndApplyShellUpdates(onProgress) {
     if (have === info.sha256) continue;
     if (have == null && info?.sha256 && await storedExists(diskRel)) {
       try {
-        await stampStoredHash(diskRel, info.sha256);
-        continue;
+        const buf = await readStored(diskRel);
+        if (buf) {
+          const dig = await sha256(buf);
+          if (dig === info.sha256) {
+            await stampStoredHash(diskRel, dig);
+            continue;
+          }
+        }
       } catch { /* redownload */ }
     }
     need.push([rel, info, diskRel]);

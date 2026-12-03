@@ -7,12 +7,10 @@ import {
 } from "./decks.js";
 import { loadSounds, playBgm, voice } from "./sound.js";
 import { loadJson, mediaUrl } from "./local-assets.js";
-import { bindFhdStage } from "./stage-scale.js?v=14";
 import { clearLocalDevCaches } from "./dev-cache.js?v=1";
 import { setupSideSettings } from "./side-settings.js";
 
-// Fit before any await so the stage never flashes at unscaled size.
-bindFhdStage();
+// Fluid edge-to-edge like duel / arena (no FHD letterbox).
 await clearLocalDevCaches();
 
 function setPic(el, rel) {

@@ -11,7 +11,7 @@ import {
   manifestRevisionToken,
   metaGet,
   reloadToDiskShell,
-} from "./update.js?v=bootHang2";
+} from "./update.js?v=bootWaitAll2";
 import { invoke, isTauri } from "./runtime.js";
 import {
   defaultDataPath,
@@ -334,27 +334,20 @@ export async function runBootSequence() {
     return result;
   };
 
-  // Hard watchdog: SW / GitHub / Cache Storage must never pin the home screen forever
-  const BOOT_WATCHDOG_MS = 12000;
-  let watchdogHit = false;
-  const watchdog = new Promise((resolve) => {
-    setTimeout(() => {
-      watchdogHit = true;
-      const prev = metaGet();
-      const rev = prev?.generatedAt ? `g:${prev.generatedAt}`
-        : prev?.count != null ? `c:${prev.count}` : "watchdog";
-      resolve({
-        status: "ok",
-        message: "부트 대기 시간 초과 — 기존/로컬 데이터로 진행",
-        revision: rev,
-        watchdog: true,
-      });
-    }, BOOT_WATCHDOG_MS);
-  });
+  const stayOnBoot = (message) => {
+    document.documentElement.classList.remove("boot-skip");
+    overlay?.classList.remove("hidden");
+    if (overlay) overlay.hidden = false;
+    stopStatusDots();
+    $("boot-status").textContent = message || t("boot.fail");
+    $("boot-detail").textContent = t("boot.retryHint");
+    stopDots();
+  };
 
+  // Web + exe: wait until every manifest file is downloaded — never open main early.
+  // (Old 12s watchdog raced downloads and showed missing large art.)
   try {
-    const updatePromise = checkAndApplyUpdates((info) => {
-      if (watchdogHit) return;
+    const result = await checkAndApplyUpdates((info) => {
       if (info.status === "checking") {
         if (!statusDotsTimer) startStatusDots(t("boot.checking"));
         $("boot-detail").textContent = info.current || "";
@@ -380,38 +373,23 @@ export async function runBootSequence() {
         $("boot-status").textContent = info.message || t("boot.done");
         $("boot-detail").textContent = "";
         setProgress(100);
+      } else if (info.status === "offline") {
+        stopStatusDots();
+        $("boot-status").textContent = info.message || "";
       } else {
         stopStatusDots();
         $("boot-status").textContent = info.message || "";
       }
     });
-    const result = await Promise.race([updatePromise, watchdog]);
     const ok = result.status === "ok" || result.status === "offline";
     if (ok) return finishOk(result);
     // Incomplete / error: stay on overlay — do not enter main menu
-    stopStatusDots();
-    $("boot-status").textContent = result.message || t("boot.fail");
-    $("boot-detail").textContent = t("boot.retryHint");
-    stopDots();
+    stayOnBoot(result.message || t("boot.fail"));
     return result;
   } catch (err) {
-    // Prefer entering the menu with whatever data we have over a permanent boot wall
-    const prev = metaGet();
-    if (prev) {
-      console.warn("[boot]", err);
-      return finishOk({
-        status: "offline",
-        message: err.message || String(err),
-        revision: prev.generatedAt ? `g:${prev.generatedAt}` : `c:${prev.count}`,
-      });
-    }
-    document.documentElement.classList.remove("boot-skip");
-    overlay?.classList.remove("hidden");
-    if (overlay) overlay.hidden = false;
-    stopStatusDots();
-    $("boot-status").textContent = err.message || String(err);
-    $("boot-detail").textContent = t("boot.retryHint");
-    stopDots();
+    // Never enter main with a partial download (web Cache Storage or exe data folder).
+    console.warn("[boot]", err);
+    stayOnBoot(err.message || String(err));
     return { status: "error", message: err.message || String(err) };
   }
 }

@@ -4,7 +4,7 @@ import { aiRecipeLabel, classCounts, deckProblems, loadAiDecks, loadCards, readL
 import { deleteRoom, fetchRooms, nickTakenInLobby, upsertRoom } from "./lobby-rooms.js";
 import { fetchPvpDuel } from "./pvp.js?v=awayNick1";
 import { saveMatch } from "./match-store.js";
-import { applyI18n, t } from "./ui-i18n.js?v=i18n50";
+import { applyI18n, t } from "./ui-i18n.js?v=i18n56";
 import { mediaUrl } from "./local-assets.js";
 import { createDraftState } from "./draft-state.js";
 

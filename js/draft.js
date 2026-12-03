@@ -8,8 +8,8 @@ import {
   writeCardInfo,
 } from "./decks.js?v=handOrder2";
 import { deleteRoom, fetchRooms, upsertRoom } from "./lobby-rooms.js";
-import { applyI18n, t } from "./ui-i18n.js?v=i18n50";
-import { mediaUrl } from "./local-assets.js";
+import { applyI18n, t } from "./ui-i18n.js?v=i18n58";
+import { loadJson, mediaUrl } from "./local-assets.js";
 import { setupSideSettings } from "./side-settings.js";
 import { postPvpChat, watchPvpChat } from "./pvp.js";
 import {
@@ -35,6 +35,17 @@ const params = new URLSearchParams(location.search);
 const demoMode = params.has("demo");
 const roomId = demoMode ? "demo-draft" : (params.get("room") || sessionStorage.getItem(ROOM_ID_STORE) || "");
 
+function arenaPlayLevel() {
+  const fromUrl = Number(params.get("level"));
+  if ([1, 2, 3, 4].includes(fromUrl)) return fromUrl;
+  try {
+    const saved = JSON.parse(localStorage.getItem("kirafan.aiMatch") || "{}");
+    const n = Number(saved?.level);
+    if ([1, 2, 3, 4].includes(n)) return n;
+  } catch (_) { /* ignore */ }
+  return 4;
+}
+
 /** @type {Map<number, any>} */
 let cards = new Map();
 /** @type {any[]} */
@@ -42,6 +53,29 @@ let battlePool = [];
 /** 덱 구성용: 배틀+서포트 크리에메이트 */
 /** @type {any[]} */
 let creamatePool = [];
+/** card id → ladder Elo (ban/pick AI step 1) */
+/** @type {Map<number, number>} */
+let eloById = new Map();
+/** 밴픽 풀에서 제외: 슈가 · 비운의 인물? (토큰/특수) */
+const BANPICK_EXCLUDE_IDS = new Set([10050011, 10053332]);
+const BANPICK_EXCLUDE_NAME_RE = /슈가|비운의\s*인물/;
+const SUPPORT_CLASSES = new Set(["승려", "알케미스트"]);
+/** 래더와 동일: 드로우 코어 4~5종 고정 (미오, 코하루, 료코, 미라, 유리) */
+const DRAW_CORE_IDS = [10054221, 10054212, 10055212, 10054311, 10054312];
+const DRAW_CORE_SET = new Set(DRAW_CORE_IDS);
+/** 래더와 동일: 나이트 최대 2종 (필드는 보통 1장만 서므로 손패 적체 방지) */
+const MAX_KNIGHT_TYPES = 2;
+/** 밴픽: Elo 높은 카드 우선 (낮을수록 날카로움). 아레나 AI는 상위권만 보고 샘플링 */
+const ELO_BAN_TEMP = 7;
+const ELO_PICK_TEMP = 9;
+/** 점수에 가우시안 노이즈 → 같은 Elo여도 매판 다른 밴픽 */
+const ELO_SCORE_NOISE = 22;
+/** 아레나 AI 밴/픽 풀: 클래스별 상위 비율 (1=전체, 0.35≈상위 1/3) */
+const AI_TOP_FRAC = 0.35;
+/** 덱 채움: 클래스 Elo 하위 절반에서 최소 N종 확보 (고착 방지) */
+const FILL_BOTTOM_SLOTS = 3;
+const FILL_BOTTOM_TEMP = 40;
+const FILL_TOP_TEMP = 35;
 /** @type {any} */
 let room = null;
 /** @type {any} */
@@ -307,6 +341,58 @@ function showCardInfo(card) {
 }
 
 const BATTLE_POOL_CLASSES = ["전사", "마법사", "나이트"];
+
+/** 웹 밴픽 UI와 동일: 배틀 전사/마법/나이트만. 서포트·슈가·비운·토큰 제외 */
+function isBanPickPoolCard(c) {
+  if (!c || !c.battle) return false;
+  if (c.kind === "token" || c.kind === "summoner") return false;
+  if (!BATTLE_POOL_CLASSES.includes(c.class)) return false;
+  if (SUPPORT_CLASSES.has(c.class)) return false;
+  const id = Number(c.id) || c.id;
+  if (BANPICK_EXCLUDE_IDS.has(id) || BANPICK_EXCLUDE_IDS.has(Number(id))) return false;
+  if (BANPICK_EXCLUDE_NAME_RE.test(String(c.name || ""))) return false;
+  return true;
+}
+
+/** 덱 구성용 크리에메이트(배틀+서포트). 슈가·비운·토큰·소환사 제외 */
+function isDeckCreamateCard(c) {
+  if (!c || c.kind !== "creamate") return false;
+  if (c.kind === "token") return false;
+  const id = Number(c.id) || c.id;
+  if (BANPICK_EXCLUDE_IDS.has(id) || BANPICK_EXCLUDE_IDS.has(Number(id))) return false;
+  if (BANPICK_EXCLUDE_NAME_RE.test(String(c.name || ""))) return false;
+  return true;
+}
+
+function cardElo(id) {
+  const n = Number(id) || id;
+  return eloById.get(n) ?? eloById.get(Number(n)) ?? 1500;
+}
+
+async function loadDraftElo() {
+  const map = new Map();
+  const ingest = (data) => {
+    const rows = Array.isArray(data?.rows) ? data.rows : [];
+    for (const row of rows) {
+      const code = Number(row.code) || row.code;
+      const elo = Number(row.elo);
+      if (code == null || !Number.isFinite(elo)) continue;
+      map.set(code, elo);
+    }
+  };
+  // Prefer draft ladder Elo for ban/pick; fall back to play card_ranking.
+  try {
+    ingest(await loadJson("data/draft_ranking.json"));
+  } catch (_) { /* optional */ }
+  if (!map.size) {
+    try {
+      ingest(await loadJson("data/card_ranking.json"));
+    } catch (err) {
+      console.warn("[draft] ranking load failed", err);
+    }
+  }
+  eloById = map;
+}
 
 function makeChampButton(card, myTurn) {
   const btn = document.createElement("button");
@@ -815,25 +901,70 @@ function buildAiArenaDeck() {
   const side = aiSide();
   if (!side || !draft) return null;
   const banned = bannedIdSet();
-  const mine = new Set(deckCreamateIds.map((id) => Number(id) || id));
+  const oppSide = side === "blue" ? "red" : "blue";
+  const oppPicks = new Set(
+    (draft.picks?.[oppSide] || []).map((id) => Number(id) || id).filter((id) => id != null),
+  );
   const picks = (draft.picks?.[side] || [])
     .filter((id) => id != null)
     .map((id) => Number(id) || id)
     .filter((id) => cards.has(id) && !banned.has(id));
   const ids = [...picks];
-  const used = new Set(ids);
-  const pool = creamatePool
+  const used = new Set(ids.map((id) => Number(id) || id));
+  // 래더와 동일: 드로우 코어 4 또는 5종 고정 (밴·이미 쓴 카드 제외)
+  const coreAvail = DRAW_CORE_IDS.filter((id) => {
+    const n = Number(id) || id;
+    return cards.has(n) && !banned.has(n) && !used.has(n) && !oppPicks.has(n);
+  });
+  if (coreAvail.length) {
+    const want = Math.min(Math.random() < 0.5 ? 4 : 5, coreAvail.length);
+    const shuffled = [...coreAvail].sort(() => Math.random() - 0.5);
+    for (const id of shuffled.slice(0, want)) {
+      ids.push(id);
+      used.add(Number(id) || id);
+    }
+  }
+  // 채움: 하위 Elo 최소 FILL_BOTTOM_SLOTS종 확보 후, 나머진 Elo 가중 (나이트 ≤2종).
+  const isKnightId = (id) => cards.get(Number(id) || id)?.class === "나이트";
+  const knightCount = () => ids.filter((id) => isKnightId(id)).length;
+  const scored = creamatePool
     .map((c) => c.id)
     .filter((id) => {
       const n = Number(id) || id;
-      return !banned.has(n) && !used.has(n) && !mine.has(n);
-    });
-  const copy = [...pool];
-  while (ids.length < DECKBUILD_SLOT_MAX && copy.length) {
-    const i = Math.floor(Math.random() * copy.length);
-    ids.push(copy.splice(i, 1)[0]);
+      return !banned.has(n) && !used.has(n) && !oppPicks.has(n) && !DRAW_CORE_SET.has(n);
+    })
+    .map((id) => ({ id, score: cardElo(id) }))
+    .sort((a, b) => b.score - a.score || Number(a.id) - Number(b.id));
+  const pool = scored.map((x) => ({ ...x }));
+  const bottomSet = new Set(splitHalfIds(pool.map((x) => x.id)).bottom.map((id) => Number(id) || id));
+  const takeOne = (fromBottom) => {
+    const kn = knightCount();
+    let avail = pool.filter((x) => !isKnightId(x.id) || kn < MAX_KNIGHT_TYPES);
+    if (fromBottom) {
+      avail = avail.filter((x) => bottomSet.has(Number(x.id) || x.id));
+    }
+    if (!avail.length) return false;
+    const pick = pickTopWeighted(avail, 1, fromBottom ? FILL_BOTTOM_TEMP : FILL_TOP_TEMP);
+    if (!pick.length) return false;
+    const id = pick[0];
+    ids.push(id);
+    used.add(Number(id) || id);
+    const ix = pool.findIndex((x) => (Number(x.id) || x.id) === (Number(id) || id));
+    if (ix >= 0) pool.splice(ix, 1);
+    return true;
+  };
+  const bottomNeed = Math.min(FILL_BOTTOM_SLOTS, Math.max(0, DECKBUILD_SLOT_MAX - ids.length));
+  for (let i = 0; i < bottomNeed; i++) {
+    if (ids.length >= DECKBUILD_SLOT_MAX) break;
+    if (!takeOne(true)) break;
   }
-  const summoner = summonerList()[0]?.id ?? deckSummonerId;
+  while (ids.length < DECKBUILD_SLOT_MAX && pool.length) {
+    if (!takeOne(false)) break;
+  }
+  const list = summonerList();
+  const summoner = list.length
+    ? list[Math.floor(Math.random() * list.length)].id
+    : deckSummonerId;
   if (summoner == null || ids.length < DECKBUILD_SLOT_MAX) return null;
   return packArenaDeck(ids, summoner, draft.opp || t("draft.aiOpp"));
 }
@@ -907,6 +1038,7 @@ async function startArenaDuel() {
   const oppSideName = hostSide === "blue" ? "red" : "blue";
   const hostPack = draft.decks[hostSide];
   const oppPack = draft.decks[oppSideName];
+  const playLevel = draft.vsAi ? arenaPlayLevel() : 4;
   const matchPayload = {
     pvp: !draft.vsAi,
     vsAi: !!draft.vsAi,
@@ -915,7 +1047,7 @@ async function startArenaDuel() {
     host: hostNick,
     opp: oppNick,
     localNick: me,
-    level: 4,
+    level: playLevel,
     bot: draft.vsAi ? (oppNick || "") : "",
     players: {
       [hostNick]: hostPack,
@@ -941,7 +1073,7 @@ async function startArenaDuel() {
           matchId: draft.matchId,
           draft: next,
           players: matchPayload.players,
-          level: 4,
+          level: playLevel,
           bot: matchPayload.bot,
         },
         status: "게임중",
@@ -1139,7 +1271,108 @@ function pickRandomIds(n, avoid = []) {
   return out;
 }
 
-/** 상대 AI: 이번 액션 count만큼 랜덤 밴/픽 (선공이든 후공이든 AI 사이드) */
+/** Softmax-ish sample from scored candidates (higher score → more likely). */
+function pickTopWeighted(scored, n, temperature = 28) {
+  const out = [];
+  const pool = scored.map((x) => ({ ...x }));
+  const T = Math.max(8, temperature);
+  while (out.length < n && pool.length) {
+    const max = Math.max(...pool.map((x) => x.score));
+    const weights = pool.map((x) => Math.exp((x.score - max) / T));
+    const sum = weights.reduce((a, b) => a + b, 0) || 1;
+    let r = Math.random() * sum;
+    let idx = pool.length - 1;
+    for (let i = 0; i < pool.length; i++) {
+      r -= weights[i];
+      if (r <= 0) {
+        idx = i;
+        break;
+      }
+    }
+    out.push(pool[idx].id);
+    pool.splice(idx, 1);
+  }
+  return out;
+}
+
+/**
+ * Step-1 ban/pick AI (web-aligned pool only):
+ * - ban: deny high-Elo cards the opponent could take
+ * - pick: take high-Elo, light class diversity vs own picks
+ */
+/** 클래스별 Elo 상위/하위 절반 */
+function splitHalfIds(ids) {
+  return splitFracIds(ids, 0.5);
+}
+
+/** 클래스별 Elo 상위 `frac` (아레나 AI용) */
+function splitFracIds(ids, frac = 0.5) {
+  const byClass = new Map();
+  for (const id of ids) {
+    const c = cards.get(Number(id) || id);
+    if (!c) continue;
+    const cls = c.class || "?";
+    if (!byClass.has(cls)) byClass.set(cls, []);
+    byClass.get(cls).push(id);
+  }
+  const top = [];
+  const bottom = [];
+  const keepFrac = Math.min(1, Math.max(0.05, frac));
+  for (const group of byClass.values()) {
+    const uniq = [...new Set(group.map((id) => Number(id) || id))]
+      .sort((a, b) => cardElo(b) - cardElo(a) || Number(a) - Number(b));
+    const nKeep = Math.max(1, Math.ceil(uniq.length * keepFrac));
+    top.push(...uniq.slice(0, nKeep));
+    bottom.push(...uniq.slice(nKeep));
+  }
+  return { top, bottom };
+}
+
+function topHalfIds(ids) {
+  return splitHalfIds(ids).top;
+}
+
+function gaussNoise() {
+  // Box-Muller
+  let u = 0;
+  let v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function pickAiIds(n, type = "pick") {
+  const side = aiSide();
+  const myPicks = (draft?.picks?.[side] || []).map((id) => Number(id) || id);
+  const classCount = (cls) => myPicks.filter((id) => cards.get(Number(id) || id)?.class === cls).length;
+  const knightN = classCount("나이트");
+  let pool = availableIds();
+  // Stronger pool: class top ~35%, else fall back to top half
+  const elite = splitFracIds(pool, AI_TOP_FRAC).top;
+  if (elite.length >= Math.max(n, 4)) pool = elite;
+  else {
+    const half = topHalfIds(pool);
+    if (half.length) pool = half;
+  }
+  const scored = pool.map((id) => {
+    let score = cardElo(id) + gaussNoise() * ELO_SCORE_NOISE;
+    if (type === "pick") {
+      const cls = cards.get(Number(id) || id)?.class;
+      if (cls) {
+        if (cls === "나이트" && knightN >= MAX_KNIGHT_TYPES) score -= 200;
+        const nSame = classCount(cls);
+        if (nSame >= 2) score -= 40;
+        if (nSame >= 3) score -= 70;
+      }
+    }
+    return { id, score };
+  });
+  scored.sort((a, b) => b.score - a.score || Number(a.id) - Number(b.id));
+  // Softmax: high Elo preferred, but never argmax-only → variable ban/pick lines
+  return pickTopWeighted(scored, n, type === "ban" ? ELO_BAN_TEMP : ELO_PICK_TEMP);
+}
+
+/** 상대 AI: Elo 휴리스틱 밴/픽 (웹 밴픽 풀만, 서포트·슈가·비운 제외) */
 async function maybeAiTurn() {
   if (aiActing || !draft || draft.done || !draft.vsAi || !draft.coinDone) return;
   const side = aiSide();
@@ -1154,7 +1387,7 @@ async function maybeAiTurn() {
       const still = currentAction();
       if (!still || still.side !== side) break;
       const need = actionCount(still);
-      const ids = pickRandomIds(need);
+      const ids = pickAiIds(need, still.type === "ban" ? "ban" : "pick");
       if (ids.length < need) break;
       const ok = await commitAction(ids, { force: true, quiet: true });
       if (!ok || draft.done) break;
@@ -1252,9 +1485,13 @@ async function ensureCoinSeed() {
   if (draft.coinSeed && draft.coinChooser) return;
   const amHost = me === draft.host;
   // vsAi / demo: 로컬에서 즉시 시드
+  // AI대전(demo/arena)만 항상 플레이어 선택 · 서버대전+AI는 동전 랜덤
   if (draft.vsAi || demoMode || amHost) {
     const seed = (Math.random() * 0xffffffff) >>> 0 || 1;
-    const chooser = Math.random() < 0.5 ? draft.host : draft.opp;
+    const soloAi = demoMode || params.has("arena");
+    const chooser = soloAi
+      ? me
+      : (Math.random() < 0.5 ? draft.host : draft.opp);
     const next = structuredClone(draft);
     next.coinSeed = seed;
     next.coinChooser = chooser;
@@ -1427,10 +1664,14 @@ async function pullRoom() {
   }
 }
 
+function demoExitHref() {
+  return params.has("arena") ? "ai.html" : "server.html";
+}
+
 /** 확인 없이 로비로만 이동 (픽밴 완료 오버레이 등) */
 function leave() {
   stopChatSync();
-  location.href = demoMode ? "server.html" : (roomId ? "room.html" : "server.html");
+  location.href = demoMode ? demoExitHref() : (roomId ? "room.html" : "server.html");
 }
 
 /** 나가기 = 항복. 방에 resignedBy를 남긴 뒤 방을 지우고 로비로. */
@@ -1439,7 +1680,7 @@ async function resignAndLeave() {
   resigning = true;
   stopChatSync();
   if (demoMode) {
-    location.href = "server.html";
+    location.href = demoExitHref();
     return;
   }
   if (roomId && room && draft && !draft.resignedBy) {
@@ -1582,11 +1823,12 @@ async function boot() {
   if (!demoMode) sessionStorage.setItem(ROOM_ID_STORE, roomId);
   const { cards: map } = await loadCards();
   cards = map;
+  await loadDraftElo();
   battlePool = [...cards.values()]
-    .filter((c) => c.battle && c.kind !== "token")
+    .filter(isBanPickPoolCard)
     .sort(handOrder);
   creamatePool = [...cards.values()]
-    .filter((c) => c.kind === "creamate" && c.kind !== "token")
+    .filter(isDeckCreamateCard)
     .sort(handOrder);
   if (battlePool[0]) showCardInfo(battlePool[0]);
 
@@ -1600,7 +1842,7 @@ async function boot() {
     });
     room = {
       id: roomId,
-      name: "Demo Draft",
+      name: "Demo Arena",
       host: me,
       status: "게임중",
       match: {

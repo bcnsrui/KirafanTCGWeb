@@ -2,8 +2,8 @@ import { toast } from "./ui.js";
 import {
   ATTRIBUTE_ICONS, aiRecipeLabel, loadAiDecks, loadCards, setupTextSize, writeCardInfo,
 } from "./decks.js";
-import { newDuel, describe } from "./engine/index.js?v=battleStartWindow1";
-import { DuelEnd, K, NOOP_DESCS } from "./engine/flow.js?v=battleStartWindow1";
+import { newDuel, describe } from "./engine/index.js?v=summonSlot1";
+import { DuelEnd, K, NOOP_DESCS } from "./engine/flow.js?v=summonSlot1";
 import { puzzlePlayer, simplePlayer, SANCTUARY_HINT, SANCTUARY_ONE_HINT } from "./engine/players.js?v=aiDelay800";
 import { modelPlayer } from "./ai/agent.js?v=aiDelay800";
 import {
@@ -212,7 +212,7 @@ function back(side, summonerId = 0) {
   if (summonerId) {
     setPic(img, `pics/small/${summonerId}.jpg`);
   } else {
-    img.src = side === "op" ? "assets/cover2.jpg" : "assets/cover.jpg";
+  img.src = side === "op" ? "assets/cover2.jpg" : "assets/cover.jpg";
   }
   img.alt = "";
   box.append(img);
@@ -851,11 +851,13 @@ function drawRow(state, side) {
 
   const row = document.getElementById(side === "me" ? "my-row" : "op-row");
   const zones = el("div", "zones");
-  zones.append(zone(t("game.battleZone"), p.battle.map((b, i) => {
+  const battleZone = zone(t("game.battleZone"), p.battle.map((b, i) => {
     const cell = battleSlot(b);
     cell.dataset.index = i;   // (left, middle, right as this player sees them: attackFx finds the cards so)
     return cell;
-  })), supportRow);
+  }));
+  battleZone.classList.add("battle-zone");
+  zones.append(battleZone, supportRow);
   const other = state[side === "me" ? "op" : "me"];
   row.replaceChildren(summonerBox(p, other, side), zones, piles(p, side));
 }
@@ -1903,8 +1905,8 @@ function replayDeckNicks(match) {
 /** the game so far kept for the replay list (again at its end: the same id) */
 async function keepReplay(match, result) {
   try {
-    flushSanctuary();
-    recordFrame();
+  flushSanctuary();
+  recordFrame();
     if (!recorder.frames.length) {
       console.warn("keepReplay: no frames");
       return null;
@@ -2107,9 +2109,11 @@ function optionLabel(o) {
  * Multi-effect priority (그 외): draw > status > atk > summon > gauge > heal
  * (heal then splits heal-aoe / heal-single)
  */
-/** Drop "(배틀 페이즈 종료시) …" deferred bonuses so chip color follows the immediate effect only. */
+/** Drop "(배틀 페이즈 종료시) …" deferred bonuses so chip color/label follow the immediate effect only. */
 function stripDeferredBattleEnd(text, cardDesc = "") {
-  const END = /(?:\(?\s*|（\s*)?(?:배틀\s*페이즈\s*종료시|(?:自分の)?バトルフェイズ終了時|At\s+the\s+end\s+of\s+(?:your\s+)?Battle\s*Phase|Battle\s*Phase\s*Ends?)\s*(?:\)|）)?/i;
+  const END = /(?:\(?\s*|（\s*)?(?:배틀\s*페이즈\s*종료시|(?:自分の)?バトルフェイズ終了時|At\s+the\s+end\s+of\s+(?:(?:the|your)\s+)?Battle\s*Phase|Battle\s*Phase\s*Ends?)\s*(?:\)|）)?/i;
+  // 칩 단축: 드로우+1 / ドロー +1 / +1 to Draw / draw 1 card / Grant draw …
+  const DRAW_TAIL = /(?:드로우|ドロー)\s*[+＋]?\s*\d*|[+＋]\s*\d+\s*to\s*Draw|draw\s*[+＋]?\s*\d*\s*cards?|[+＋]\s*\d+\s*draws?|Grant\s+draw\s+\d+(?:\s+cards?)?|カードを\s*\d+\s*枚引[くく]?/i;
   let out = String(text || "");
   out = out.replace(new RegExp(END.source + "[\\s\\S]*", "i"), "");
   const desc = String(cardDesc || "");
@@ -2119,12 +2123,12 @@ function stripDeferredBattleEnd(text, cardDesc = "") {
     const bonus = dm[1].trim().replace(/\s+/g, " ")
       .replace(/[＋]/g, "+").replace(/[－]/g, "-");
     // 본효과가 게이지뿐인데 종료 보너스도 게이지면 flex 삭제로 본효과까지 날아감 → 복합 라벨에만 적용
-        const compound = /[,，、]|드로우|\bdraw\b|카드|부여|해제|회복|\bheal\b|攻撃|\batk\b/i.test(out);
+    const compound = /[,，、]|드로우|ドロー|\bdraw\b|카드|부여|付与|해제|解除|회복|\bheal\b|攻撃|\batk\b/i.test(out);
     if (bonus && compound) {
       const flex = bonus
         .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-        .replace(/\\\+/g, "\\s*\\+\\s*")
-        .replace(/\\-/g, "\\s*-\\s*")
+        .replace(/\\\+/g, "\\s*[+＋]?\\s*")
+        .replace(/\\-/g, "\\s*[-－]?\\s*")
         .replace(/\s+/g, "\\s*");
       out = out.replace(new RegExp(flex, "gi"), " ");
     }
@@ -2134,27 +2138,43 @@ function stripDeferredBattleEnd(text, cardDesc = "") {
     const bonusLine = dm ? dm[1] : "";
     const endIsDraw = /드로우|draw|カードを.*引|ドロー/i.test(bonusLine);
     const endIsGauge = /게이지|gauge|ゲージ/i.test(bonusLine);
-    // 라벨이 "부여/해제 … 드로우" 형태면 desc 번역과 무관하게 꼬리 드로우 제거
-    const labelDeferredDraw = /(?:부여|해제|abnormals?|弱体|拘束|睡眠|不幸|空腹|孤立).{0,24}(?:드로우|draw|カードを)/i.test(out)
-      || /(?:드로우|draw|カードを).{0,12}$/i.test(out) && /부여|해제|abnormal|弱体|拘束|睡眠|不幸/i.test(out);
+    // 라벨이 "부여/付与 … 드로우/ドロー" 형태면 desc 번역과 무관하게 꼬리 드로우 제거
+    const labelDeferredDraw = /(?:부여|付与|해제|解除|abnormals?|弱体|拘束|睡眠|不幸|空腹|孤立).{0,40}(?:드로우|ドロー|draw|カードを|Grant\s+draw|[+＋]\s*\d+\s*to\s*Draw)/i.test(out)
+      || (DRAW_TAIL.test(out) && /부여|付与|해제|解除|abnormal|弱体|拘束|睡眠|不幸|Sleep|status/i.test(out));
     if (endIsDraw || labelDeferredDraw) {
+      out = out.replace(new RegExp(`(?:\\s|[,，、:：]|　)+?(?:${DRAW_TAIL.source})\\s*$`, "gi"), " ");
       out = out.replace(
-        /(?:\s|,|、)+?(?:드로우\s*\+?\s*\d*|draw\s*\d*\s*cards?|カードを\s*\d+\s*枚引[くく]?)\s*$/gi,
-        " ",
+        /(부여|付与|해제|解除|abnormals?|status)\s*(?:[,，、:：]?\s*)(?:드로우\s*[+＋]?\s*\d*|ドロー\s*[+＋]?\s*\d*|[+＋]\s*\d+\s*to\s*Draw|draw\s*[+＋]?\s*\d*\s*cards?|Grant\s+draw\s+\d+(?:\s+cards?)?)/gi,
+        "$1",
       );
-      out = out.replace(/(부여|해제|解除|abnormals?)\s*(?:드로우\s*\+?\s*\d*|,\s*draw\s*\d*\s*cards?)/gi, "$1");
+      // EN: "Sleep: Grant draw 1 card" → "Sleep" (엔진 단축 문구 잔여 정리)
+      out = out.replace(/:\s*Grant(?:\s+draw\s+\d+(?:\s+cards?)?|\s+card)?/gi, "");
+      // EN: "… draw 1 card"에서 draw 1만 빠지고 남는 ", card" / ": card"
+      out = out.replace(/[,，、:：]?\s*cards?\s*$/gi, "");
+      // EN: "Removes abnormal status, +1 to Draw" → 남는 ", +1"만 제거
+      // (돗테오키 게이지+1 등 본효과 수치는 쉼표 없이 붙으므로 건드리지 않음)
+      out = out.replace(/[,，、]\s*[+＋]\s*\d+\s*$/g, "");
     }
     if (endIsGauge) {
+      // 쉼표·読点 꼬리만 제거. "Increase the Totteoki Gauge by 3" 본효과는
+      // 중간 "Totteoki Gauge by 3"만 잘려 "Increase the"가 되면 안 됨
       out = out.replace(
-        /(?:\s|,|、)+?(?:돗테오키\s*게이지\s*[+\-]?\s*\d*|increase(?:\s+the)?\s+totteoki\s*gauge(?:\s*by\s*\d+)?|totteoki\s*gauge(?:\s*by)?\s*\d*|とっておきゲージ(?:を)?(?:\d+)?(?:増やす|増加|減らす)?)\s*$/gi,
-        " ",
+        /[,，、]\s*(?:돗테오키\s*게이지\s*[+\-＋－]?\s*\d*|increase(?:\s+the)?\s+totteoki\s*gauge(?:\s*by\s*\d+)?|totteoki\s*gauge(?:\s*by)?\s*\d*|とっておきゲージ(?:を)?(?:\d+)?(?:増やす|増加|減らす)?)\s*$/gi,
+        "",
+      );
+      // KO/JA 공백 구분: "드로우+1 돗테오키 게이지+1"
+      out = out.replace(
+        /(?:\s)+(?:돗테오키\s*게이지\s*[+\-＋－]?\s*\d*|とっておきゲージ\s*[+\-＋－]?\s*\d+)\s*$/gi,
+        "",
       );
     }
   }
-  return out.replace(/\s+/g, " ").trim();
+  // "Draw 1 card, …" / "ドロー+1、…" 종료 보너스 제거 후 남는 쉼표
+  return out.replace(/\s+/g, " ").replace(/[,，、]\s*$/g, "").replace(/^\s*[,，、]\s*/g, "").trim();
 }
 
 function optionChipKind(o) {
+  if (o.kind === K.SPSUMMON) return "summon"; // 배틀 존 소환 (등장 텍스트의 마을↔패에 끌려가지 않음)
   if (o.kind === K.ATTACK) return "attack"; // 통상공격 → 하늘색
   if (isVillageToHandOption(o)) return "swap";
   const label = optionLabel(o);
@@ -2191,10 +2211,11 @@ function optionChipKindFromText(s, cardDesc = "") {
   s = stripDeferredBattleEnd(String(s || ""), cardDesc);
   // 마을→패 교대 (드로우보다 먼저)
   if (isVillageToHandText(s, cardDesc)) return "swap";
-  const healAoe = /광역\s*회복|全体回復|area\s*heal|광역.*회복|회복.*광역|全体.*回復|all[-\s]?heal|heal\s+to\s+all|all\s+allies|味方全体|아군\s*전체.*회복|회복.*아군\s*전체|全員回復/i.test(s)
-    || (/(?:광역|aoe|아군\s*전체|味方全体|\ball\s+allies\b)/i.test(s) && /회복|heal|回復|recover|리커버리|リカバリー/i.test(s));
-  const healSingle = /단일\s*회복|単体回復|single\s*heal|단일.*회복|회복.*단일|単体.*回復|heal\s+to\s+a\s+single|single\s+ally/i.test(s)
-    || (/단일|単体|single/i.test(s) && /회복|heal|回復|recover|리커버리|リカバリー/i.test(s))
+  // JA 엔진(클레어 strings): 単一回復 / 広範囲回復 — 単体·全体만 보면 둘 다 단일로 떨어짐
+  const healAoe = /광역\s*회복|全体回復|広範囲回復|area\s*heal|광역.*회복|회복.*광역|全体.*回復|広範囲.*回復|all[-\s]?heal|heal\s+to\s+all|all\s+allies|味方全体|아군\s*전체.*회복|회복.*아군\s*전체|全員回復/i.test(s)
+    || (/(?:광역|広範囲|aoe|아군\s*전체|味方全体|\ball\s+allies\b)/i.test(s) && /회복|heal|回復|recover|리커버리|リカバリー/i.test(s));
+  const healSingle = /단일\s*회복|単体回復|単一回復|single\s*heal|단일.*회복|회복.*단일|単体.*回復|単一.*回復|heal\s+to\s+a\s+single|single\s+ally/i.test(s)
+    || (/단일|単体|単一|single/i.test(s) && /회복|heal|回復|recover|리커버리|リカバリー/i.test(s))
     || (/회복|heal|回復|recover|리커버리|リカバリー/i.test(s) && !healAoe);
   const hasHeal = healAoe || healSingle;
   const isCleanse = /상태이상\s*해제|状態異常を?(?:すべて)?解除|解除.*状態異常|clear\s+(?:all\s+)?abnormals|remove\s+(?:all\s+)?(?:status|abnormal)/i.test(s)
@@ -2204,13 +2225,16 @@ function optionChipKindFromText(s, cardDesc = "") {
     || /(?:아군\s*전체|味方全体|all\s+allies).{0,48}(?:상태이상|abnormal|状態異常)|(?:상태이상|abnormal|状態異常).{0,48}(?:아군\s*전체|味方全体|all\s+allies|全体)/i.test(cardDesc)
   );
   // EN "+2 draws" — \bdraw\b alone misses plural "draws"
-  const hasDraw = /드로우|ドロー|\bdraws?\b|カードを\s*(?:\d+\s*枚)?引|draw\s+cards?|\+\s*\d+\s*draws?/i.test(s)
+  // EN "drew" / JA "引いた" 도 드로우 계열 (오노사카 코하루 선택 안내 등)
+  const hasDraw = /드로우|ドロー|\bdraws?\b|\bdrew\b|引いた|カードを\s*(?:\d+\s*枚)?引|draw\s+cards?|\+\s*\d+\s*draws?/i.test(s)
     || /크리에메이트\s*\([^)]*속성\)\s*를\s*패에|サーチ|(?:속성).{0,20}패에|패에.{0,20}(?:속성)|add\s+.*(?:attribute|creamate).*\s+to\s+(?:your\s+)?hand|手札に加/i.test(s)
     || (/(?:불|물|바람|땅|해|달|어둠)\s*속성|火|水|風|地|陽|月|闇/i.test(s) && /패에\s*넣|手札/i.test(s));
   const hasStatus = !isCleanse && /상태이상|状態異常|abnormals?|\bstatus\b|경직|硬直|load\s*factor|stiff|나약함|약화|弱体|weak(?:ness)?|침묵|沈黙|silence|혼란|混乱|confusion|불행|不幸|misfortune|unhappy|독|고립|孤立|isolat(?:e|ion)|수면|睡眠|\bsleep\b|속박|束縛|拘束|paralysis|\bbind\b|배고픔|空腹|hunger/i.test(s);
   const hasAtk = /공격력|攻撃力|\batk\b|attack\s*power|공격\s*력|攻撃力を|攻撃力アップ|atk\s*up/i.test(s)
-    || (/통상\s*공격|通常攻撃|normal\s*attack/i.test(s)
-      && /(?:적\s*)?전체|全体|all\s+enemies|데미지|damage|횟수|回数|target(?:s)?\s+all/i.test(s));
+    // 모모치 타마테 EN: "Increases the number of normal attacks" / "normal attacks+1"
+    || /normal\s*attacks?\s*\+?\s*\d*|increases?\s+the\s+number\s+of\s+normal\s+attacks?/i.test(s)
+    || (/통상\s*공격|通常攻撃|normal\s*attacks?/i.test(s)
+      && /(?:적\s*)?전체|全体|all\s+enemies|데미지|damage|횟수|回数|number|target(?:s)?\s+all/i.test(s));
   const hasSummon = /배틀\s*존에\s*소환|バトルゾーンに召喚|summon\s+to\s+battle|battle\s*zone.*summon|소환.*배틀|バトル.*召喚/i.test(s)
     || (/배틀\s*존|バトルゾーン|battle\s*zone/i.test(s) && /소환|召喚|summon/i.test(s));
   // JA MT leftovers → treat as とっておきゲージ
@@ -2260,21 +2284,76 @@ function effectChipIconSrc(kind, label, o) {
   return null;
 }
 
+/** EN 선택 칩: Totteoki Gauge → TG+1 / TG+3 / Opp TG-1 / (수치 없음) increase TG */
+function abbreviateTotteokiGaugeEn(text) {
+  let s = String(text || "");
+  s = s.replace(
+    /decrease(?:\s+the)?\s+(?:opponent'?s?\s+)?totteoki\s*gauge(?:\s*by\s*)?(\d+)?/gi,
+    (_, n) => (n != null ? `Opp TG-${n}` : "Decrease TG"),
+  );
+  s = s.replace(
+    /increase(?:\s+the)?\s+totteoki\s*gauge(?:\s*by\s*)?(\d+)?/gi,
+    (_, n) => (n != null ? `TG+${n}` : "Increase TG"),
+  );
+  // "Totteoki Gauge Increase" (나기사 등 수치 미정)
+  s = s.replace(/totteoki\s*gauge\s*increase/gi, "Increase TG");
+  s = s.replace(/totteoki\s*gauge\s*decrease/gi, "Decrease TG");
+  s = s.replace(/totteoki\s*gauge\s*(?:by\s*)?([+\-]?\d+)/gi, (_, n) => {
+    const raw = String(n);
+    if (raw.startsWith("-")) return `TG${raw}`;
+    return `TG+${raw.replace(/^\+/, "")}`;
+  });
+  s = s.replace(/totteoki\s*gauge/gi, "TG");
+  // 수치가 빠진 채 "TG+" / "TG"만 남은 경우
+  if (/^TG\+?$/i.test(s.trim())) return "Increase TG";
+  // "Draw 1 card, TG+1" → 본효과만 남긴 뒤 쉼표 잔여 정리
+  s = s.replace(/[,，、]\s*$/g, "");
+  return s.replace(/\s{2,}/g, " ").replace(/\s*:\s*$/g, "").trim();
+}
+
+/** 상태이상 해제 칩 단축 (단일/광역 동일) */
+function cleanseChipLabel() {
+  const lang = getLang();
+  if (lang === "en") return "Remove abnormal status";
+  if (lang === "ja") return "状態異常を解除";
+  return "상태이상 해제";
+}
+
+function isCleanseChipText(s) {
+  return /상태이상|状態異常|abnormals?|status(?:es)?/i.test(s)
+    && /해제|解除|clear|remove/i.test(s);
+}
+
 /** 칩에 보여줄 짧은 라벨 (단일/광역 회복·교대 등) */
 function effectChipDisplayLabel(o, kind) {
   const lang = getLang();
+  if (o?.kind === K.SPSUMMON || kind === "summon") return t("duel.summonToBattle");
   if (kind === "swap") return t("duel.villageSwap");
-  if (kind === "heal-aoe") {
-    if (lang === "en") return "Area Heal";
-    if (lang === "ja") return "全体回復";
-    return "광역 회복";
-  }
-  if (kind === "heal-single") {
+  if (kind === "heal-aoe" || kind === "heal-single") {
+    const raw = optionLabel(o);
+    if (isCleanseChipText(raw)) return cleanseChipLabel();
+    if (kind === "heal-aoe") {
+      if (lang === "en") return "Area Heal";
+      // 효과 텍스트와 동일: 味方全体を…回復 → 全体回復
+      if (lang === "ja") return "全体回復";
+      return "광역 회복";
+    }
     if (lang === "en") return "Single Heal";
+    // 효과 텍스트와 동일: 味方単体を…回復 → 単体回復
     if (lang === "ja") return "単体回復";
     return "단일 회복";
   }
-  return optionLabel(o);
+  let label = optionLabel(o);
+  if (isCleanseChipText(label)) return cleanseChipLabel();
+  if (lang === "en") {
+    // 모모치 타마테 등: 통상 공격 횟수 증가 → normal attacks+1
+    if (/increases?\s+the\s+number\s+of\s+normal\s+attacks?/i.test(label)
+      || /normal\s+attack(?:s)?\s*(?:count\s*)?(?:increase|\+)/i.test(label)) {
+      return "normal attacks+1";
+    }
+    label = abbreviateTotteokiGaugeEn(label);
+  }
+  return label;
 }
 
 function effectChipButtons(options, { pinned = false } = {}) {
@@ -2425,7 +2504,7 @@ function ensureHandMenuPersist() {
 function bindCardMenuHover(box, options) {
   ensureHandMenuPersist();
   box.addEventListener("mouseenter", () => {
-    if (pickZoneDrag?.active) return;
+    if (pickZoneDrag?.active || handSummonDrag?.active || handSupportDrag?.active) return;
     openCardMenuAt(box, options);
   });
 }
@@ -2613,11 +2692,327 @@ function offerMenu(box, card) {
   // 배틀 페이즈 배틀 크리에메이트: 클릭 메뉴 없이 핀만
   if (menu.decision.type === "battle" && isBattleZoneCard(card)) return;
   const inHand = card.location === duel.C.LOCATION_HAND;
-  if (inHand) bindCardMenuHover(box, options);
-  else bindCardMenuClick(box, options);
+  if (inHand) {
+    bindCardMenuHover(box, options);
+    const summon = options.find(({ o }) => o.kind === K.SPSUMMON);
+    if (summon) bindHandBattleSummonDrag(box, summon.i);
+    else {
+      const activates = options.filter(({ o }) => isHandSupportActivate(o));
+      if (activates.length) bindHandSupportDrag(box, activates);
+    }
+  } else {
+    bindCardMenuClick(box, options);
+  }
 }
 
-function answerMenu(i) {
+function isHandSupportActivate(o) {
+  if (!o || o.noop) return false;
+  return o.kind === K.ACTIVATE || o.kind === K.BATTLE_ACTIVATE || o.kind === K.CHAIN_ACTIVATE;
+}
+
+/** 패 서포트 → 서포트 존 드래그 (존 전체, 슬롯 자동) */
+let handSupportDrag = null;
+let handSupportDragSuppressClick = false;
+/** 드롭 직후 document click이 선택창을 닫지 않게 */
+let suppressMenuCloseClicks = 0;
+
+function clearSupportDropHighlights() {
+  document.querySelectorAll(".drop-target-support, .drop-hover-support").forEach((el) => {
+    el.classList.remove("drop-target-support", "drop-hover-support");
+  });
+  if (!handSupportDrag?.active) clearDropAttrColor();
+}
+
+function supportZoneHasRoom() {
+  if (!duel) return false;
+  return duel.freeZones(me, duel.C.LOCATION_SZONE).length > 0;
+}
+
+function refreshSupportDropZones() {
+  clearSupportDropHighlights();
+  if (spectateMode || !handSupportDrag?.active || !supportZoneHasRoom()) return;
+  if (handSupportDrag.card) setDropAttrColor(handSupportDrag.card);
+  document.querySelector("#my-row .support-zone")?.classList.add("drop-target-support");
+}
+
+function supportZoneAtPoint(clientX, clientY) {
+  const stack = typeof document.elementsFromPoint === "function"
+    ? document.elementsFromPoint(clientX, clientY)
+    : [document.elementFromPoint(clientX, clientY)].filter(Boolean);
+  for (const el of stack) {
+    if (!el?.closest) continue;
+    if (el.closest(".hand-summon-ghost, .pick-zone-ghost")) continue;
+    const z = el.closest("#my-row .support-zone");
+    if (z) return z;
+  }
+  return null;
+}
+
+function updateHandSupportDrag(ev) {
+  if (!handSupportDrag?.active) return;
+  const { ghost } = handSupportDrag;
+  if (ghost) {
+    ghost.style.left = `${ev.clientX}px`;
+    ghost.style.top = `${ev.clientY}px`;
+  }
+  clearSupportDropHighlights();
+  refreshSupportDropZones();
+  const over = supportZoneHasRoom() ? supportZoneAtPoint(ev.clientX, ev.clientY) : null;
+  if (over) {
+    over.classList.add("drop-hover-support");
+    handSupportDrag.hover = true;
+  } else {
+    handSupportDrag.hover = false;
+  }
+}
+
+function endHandSupportDrag(ev) {
+  const drag = handSupportDrag;
+  handSupportDrag = null;
+  document.body.classList.remove("pick-zone-dragging");
+  clearSupportDropHighlights();
+  clearDropAttrColor();
+  if (!drag) return;
+  drag.box.classList.remove("hand-summon-source");
+  try { drag.box.releasePointerCapture?.(drag.pointerId); } catch { /* ignore */ }
+  window.removeEventListener("pointermove", drag.onMove);
+  window.removeEventListener("pointerup", drag.onUp);
+  window.removeEventListener("pointercancel", drag.onUp);
+  drag.ghost?.remove();
+  if (!drag.active) return;
+  handSupportDragSuppressClick = true;
+  const over = (supportZoneHasRoom() && supportZoneAtPoint(ev.clientX, ev.clientY)) || drag.hover;
+  if (!over || !menu) return;
+  const activates = (drag.activates || []).filter(({ i }) => {
+    const o = menu.decision?.options?.[i];
+    return isHandSupportActivate(o);
+  });
+  if (!activates.length) return;
+  if (activates.length === 1) {
+    answerMenu(activates[0].i);
+    return;
+  }
+  // 2종류 이상: 선택창. 바깥 클릭 취소 시 패에 그대로(ask 미결)
+  suppressMenuCloseClicks = 1;
+  openCardMenuAt(drag.box, activates);
+}
+
+function bindHandSupportDrag(box, activates) {
+  box.addEventListener("dragstart", (e) => e.preventDefault());
+  box.querySelectorAll("img").forEach((img) => { img.draggable = false; });
+  box.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !menu || spectateMode) return;
+    if (!supportZoneHasRoom()) return;
+    const live = activates.filter(({ i }) => isHandSupportActivate(menu.decision?.options?.[i]));
+    if (!live.length) return;
+    if (handSupportDrag) endHandSupportDrag(e);
+    if (handSummonDrag) endHandSummonDrag(e);
+    if (pickZoneDrag) endPickZoneDrag(e);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const drag = {
+      box, activates: live, card: live[0] && menu.decision?.options?.[live[0].i]?.card,
+      pointerId: e.pointerId,
+      active: false, ghost: null, hover: false,
+      onMove: null, onUp: null,
+    };
+    drag.onMove = (ev) => {
+      if (ev.pointerId !== drag.pointerId) return;
+      if (!drag.active) {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (dx * dx + dy * dy < 25) return;
+        drag.active = true;
+        setDropAttrColor(drag.card);
+        closeMenu();
+        document.body.classList.add("pick-zone-dragging");
+        box.classList.add("hand-summon-source");
+        drag.ghost = makePickZoneGhost(box, ev.clientX, ev.clientY);
+      }
+      updateHandSupportDrag(ev);
+    };
+    drag.onUp = (ev) => {
+      if (ev.pointerId !== drag.pointerId) return;
+      endHandSupportDrag(ev);
+    };
+    handSupportDrag = drag;
+    try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    window.addEventListener("pointermove", drag.onMove);
+    window.addEventListener("pointerup", drag.onUp);
+    window.addEventListener("pointercancel", drag.onUp);
+  });
+  box.addEventListener("click", (e) => {
+    if (!handSupportDragSuppressClick) return;
+    handSupportDragSuppressClick = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }, true);
+}
+
+/** 드래그 드롭존 하이라이트 = 크리에메이트 속성색 (아이콘 톤) */
+const ATTR_DROP_RGB = {
+  불: "229, 46, 61",
+  물: "58, 143, 214",
+  땅: "232, 145, 58",
+  바람: "91, 168, 74",
+  해: "232, 196, 42",
+  달: "139, 90, 199",
+};
+
+function cardAttrKey(card) {
+  const info = card && cards.get(card.code);
+  const raw = String(info?.attribute || card?.attribute || "").split("/")[0].trim();
+  return ATTR_DROP_RGB[raw] ? raw : "불";
+}
+
+function setDropAttrColor(attrOrCard) {
+  const key = typeof attrOrCard === "string" ? attrOrCard : cardAttrKey(attrOrCard);
+  const rgb = ATTR_DROP_RGB[key] || ATTR_DROP_RGB["불"];
+  document.documentElement.style.setProperty("--drop-attr-rgb", rgb);
+}
+
+function clearDropAttrColor() {
+  document.documentElement.style.removeProperty("--drop-attr-rgb");
+}
+
+/** 메인 페이즈: 손패 배틀 크리에메이트 → 배틀 존 드래그 소환 */
+let handSummonDrag = null;
+let handSummonDragSuppressClick = false;
+
+function clearBattleSummonDropHighlights() {
+  document.querySelectorAll(".drop-target-battle, .drop-hover-battle").forEach((el) => {
+    el.classList.remove("drop-target-battle", "drop-hover-battle");
+  });
+  if (!handSummonDrag?.active) clearDropAttrColor();
+}
+
+function freeBattleSeqsForMe() {
+  if (!duel) return [];
+  return duel.freeZones(me, duel.C.LOCATION_MZONE).filter((s) => BATTLE_SEQS.includes(s));
+}
+
+function refreshBattleSummonDropZones() {
+  clearBattleSummonDropHighlights();
+  if (spectateMode || !handSummonDrag?.active) return;
+  if (handSummonDrag.card) setDropAttrColor(handSummonDrag.card);
+  const free = new Set(freeBattleSeqsForMe());
+  document.querySelectorAll("#my-row .battle-cell").forEach((cell) => {
+    const visual = Number(cell.dataset.index);
+    const seq = BATTLE_SEQS[visual];
+    if (seq == null || !free.has(seq) || cell.querySelector(".card-face")) return;
+    cell.classList.add("drop-target-battle");
+  });
+}
+
+/** 빈 배틀 슬롯이면 { cell, seq } */
+function emptyBattleCellAtPoint(clientX, clientY) {
+  const free = new Set(freeBattleSeqsForMe());
+  const stack = typeof document.elementsFromPoint === "function"
+    ? document.elementsFromPoint(clientX, clientY)
+    : [document.elementFromPoint(clientX, clientY)].filter(Boolean);
+  for (const el of stack) {
+    if (!el?.closest) continue;
+    if (el.closest(".hand-summon-ghost, .pick-zone-ghost")) continue;
+    const cell = el.closest("#my-row .battle-cell");
+    if (!cell || cell.querySelector(".card-face")) continue;
+    const visual = Number(cell.dataset.index);
+    const seq = BATTLE_SEQS[visual];
+    if (seq == null || !free.has(seq)) continue;
+    return { cell, seq };
+  }
+  return null;
+}
+
+function updateHandSummonDrag(ev) {
+  if (!handSummonDrag?.active) return;
+  const { ghost } = handSummonDrag;
+  if (ghost) {
+    ghost.style.left = `${ev.clientX}px`;
+    ghost.style.top = `${ev.clientY}px`;
+  }
+  clearBattleSummonDropHighlights();
+  refreshBattleSummonDropZones();
+  const over = emptyBattleCellAtPoint(ev.clientX, ev.clientY);
+  if (over) {
+    over.cell.classList.add("drop-hover-battle");
+    handSummonDrag.hover = over;
+  } else {
+    handSummonDrag.hover = null;
+  }
+}
+
+function endHandSummonDrag(ev) {
+  const drag = handSummonDrag;
+  handSummonDrag = null;
+  document.body.classList.remove("pick-zone-dragging");
+  clearBattleSummonDropHighlights();
+  clearDropAttrColor();
+  if (!drag) return;
+  drag.box.classList.remove("hand-summon-source");
+  try { drag.box.releasePointerCapture?.(drag.pointerId); } catch { /* ignore */ }
+  window.removeEventListener("pointermove", drag.onMove);
+  window.removeEventListener("pointerup", drag.onUp);
+  window.removeEventListener("pointercancel", drag.onUp);
+  drag.ghost?.remove();
+  if (!drag.active) return;
+  handSummonDragSuppressClick = true;
+  const over = emptyBattleCellAtPoint(ev.clientX, ev.clientY) || drag.hover;
+  // seq 0 = 왼쪽 슬롯 — falsy 체크 금지
+  if (!over || over.seq == null || !menu) return;
+  const opt = menu.decision?.options?.[drag.optionIndex];
+  if (opt?.kind === K.SPSUMMON) answerMenu(drag.optionIndex, { seq: over.seq });
+}
+
+function bindHandBattleSummonDrag(box, optionIndex) {
+  box.addEventListener("dragstart", (e) => e.preventDefault());
+  box.querySelectorAll("img").forEach((img) => { img.draggable = false; });
+  box.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !menu || spectateMode) return;
+    const opt = menu.decision?.options?.[optionIndex];
+    if (!opt || opt.kind !== K.SPSUMMON) return;
+    if (handSummonDrag) endHandSummonDrag(e);
+    if (pickZoneDrag) endPickZoneDrag(e);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const drag = {
+      box, optionIndex, card: opt.card, pointerId: e.pointerId,
+      active: false, ghost: null, hover: null,
+      onMove: null, onUp: null,
+    };
+    drag.onMove = (ev) => {
+      if (ev.pointerId !== drag.pointerId) return;
+      if (!drag.active) {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (dx * dx + dy * dy < 25) return;
+        drag.active = true;
+        setDropAttrColor(drag.card);
+        closeMenu();
+        document.body.classList.add("pick-zone-dragging");
+        box.classList.add("hand-summon-source");
+        drag.ghost = makePickZoneGhost(box, ev.clientX, ev.clientY);
+      }
+      updateHandSummonDrag(ev);
+    };
+    drag.onUp = (ev) => {
+      if (ev.pointerId !== drag.pointerId) return;
+      endHandSummonDrag(ev);
+    };
+    handSummonDrag = drag;
+    try { box.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    window.addEventListener("pointermove", drag.onMove);
+    window.addEventListener("pointerup", drag.onUp);
+    window.addEventListener("pointercancel", drag.onUp);
+  });
+  box.addEventListener("click", (e) => {
+    if (!handSummonDragSuppressClick) return;
+    handSummonDragSuppressClick = false;
+    e.stopPropagation();
+    e.preventDefault();
+  }, true);
+}
+
+function answerMenu(i, extra = null) {
   if (!menu) return;
   const { resolve, bar } = menu;
   menu = null;
@@ -2628,7 +3023,11 @@ function answerMenu(i) {
     document.getElementById("select-ok").onclick = null;
   }
   render();
-  resolve(i);
+  if (extra && typeof extra === "object" && extra.seq != null) {
+    resolve({ index: i, seq: Number(extra.seq) });
+  } else {
+    resolve(i);
+  }
 }
 
 /** localStorage; missing key → on (default) */
@@ -3189,7 +3588,7 @@ function askCards(d) {
   const what = attack ? t("duel.pickAttack")
     : village ? t("duel.pickVillage")
       : standbyDotte ? t("duel.standbyDotte")
-        : describe(d.hint) || t("duel.pickCards", { n: range });
+      : describe(d.hint) || t("duel.pickCards", { n: range });
   // (for an alchemist's effect from the 돗테오키 존: whose, which, and what it does)
   const link = duel.building || duel.solving;
   const alchemist = link && isAlchemistLink(link)
@@ -3520,6 +3919,10 @@ function setupPhaseButtons() {
     if (!e.currentTarget.disabled) pick([K.TO_BP, K.BATTLE_TO_EP]);
   });
   document.addEventListener("click", (e) => {
+    if (suppressMenuCloseClicks > 0) {
+      suppressMenuCloseClicks -= 1;
+      return;
+    }
     if (e.target.closest("#card-menu, .card-action-pins")) return;
     // 패는 호버로 선택창 — 카드 클릭으로 닫히지 않게
     if (e.target.closest(".hand.me .card-face.playable")) return;
@@ -3683,9 +4086,10 @@ function endDetailText(duel, seat) {
   return "";
 }
 
-/** a coin toss: heads, this player decides who moves first; tails, the AI does. true when this player moves first */
-async function coinToss() {
-  const heads = Math.random() < 0.5;
+/** 동전: 앞면=내가 선후공 선택, 뒷면=AI가 선택. true = 내가 선공.
+ *  solo AI대전은 forcePlayerChoose로 항상 내가 고름. 서버 AI전은 랜덤. */
+async function coinToss({ forcePlayerChoose = false } = {}) {
+  const heads = forcePlayerChoose || Math.random() < 0.5;
   const face = getLang() === "en" ? (heads ? "Heads" : "Tails")
     : getLang() === "ja" ? (heads ? "表" : "裏")
       : (heads ? "앞면" : "뒷면");
@@ -4107,11 +4511,11 @@ async function leaveIfPvpAlreadyGone(match, roomId, localNick) {
   if (resigned && (resignedBy === localNick || !resignedBy)) {
     // 상대가 「승리하고 나가기」로 확정한 뒤 재접속 → 패배
     if (!(softResume || iAmAway)) {
-      disarmPvpUnloadResign();
+  disarmPvpUnloadResign();
       toast(t("duel.resignToastSelf"));
-      await clearMatchRoom(match, { keepDuel: true });
-      location.href = "server.html";
-      return true;
+  await clearMatchRoom(match, { keepDuel: true });
+  location.href = "server.html";
+  return true;
     }
   }
 
@@ -4176,8 +4580,8 @@ async function playPvpMatch(match) {
       const exitBtn = document.getElementById("surrender");
       if (exitBtn) exitBtn.textContent = t("duel.exit");
     } else {
-      // 새로고침·재입장: clearPvpDuel 하기 전에 항복/진행중 여부 확인
-      if (await leaveIfPvpAlreadyGone(match, roomId, localNick)) return;
+    // 새로고침·재입장: clearPvpDuel 하기 전에 항복/진행중 여부 확인
+    if (await leaveIfPvpAlreadyGone(match, roomId, localNick)) return;
       armPvpUnloadResign(roomId, localNick, { match });
     }
     if (isHost && !spectating && !match.matchId) {
@@ -4199,18 +4603,18 @@ async function playPvpMatch(match) {
         log("기존 대전 정보로 재접속합니다");
       } else {
         pvpCatchingUp = false;
-        const chooser = Math.random() < 0.5 ? match.host : match.opp;
-        seed = (Math.random() * 0xffffffff) >>> 0 || 1;
-        if (!match.matchId) match.matchId = `${roomId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        await clearPvpDuel(roomId);
-        coin = await postPvpCoin(roomId, {
-          seed,
-          chooser,
-          host: match.host,
-          opp: match.opp,
-          matchId: match.matchId,
-        });
-        log(`동전: ${chooser} 님이 선후공을 정합니다`);
+      const chooser = Math.random() < 0.5 ? match.host : match.opp;
+      seed = (Math.random() * 0xffffffff) >>> 0 || 1;
+      if (!match.matchId) match.matchId = `${roomId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      await clearPvpDuel(roomId);
+      coin = await postPvpCoin(roomId, {
+        seed,
+        chooser,
+        host: match.host,
+        opp: match.opp,
+        matchId: match.matchId,
+      });
+      log(`동전: ${chooser} 님이 선후공을 정합니다`);
       }
     } else {
       // 이미 선후공까지 끝난 뒤 들어온 게스트는 coin 단계를 건너뜀
@@ -4382,12 +4786,12 @@ async function playPvpMatch(match) {
       // 방장 시점으로 관전: 아래 진영 = 방장
       names = [name0, name1];
     } else {
-      names = [
-        me === 0 ? t("game.meDeck", { name: deck0.name }) : name0,
-        me === 1 ? t("game.meDeck", { name: deck1.name }) : name1,
-      ];
-      if (me === 0) names[1] = t("game.oppDeck", { name: deck1.name });
-      else names[0] = t("game.oppDeck", { name: deck0.name });
+    names = [
+      me === 0 ? t("game.meDeck", { name: deck0.name }) : name0,
+      me === 1 ? t("game.meDeck", { name: deck1.name }) : name1,
+    ];
+    if (me === 0) names[1] = t("game.oppDeck", { name: deck1.name });
+    else names[0] = t("game.oppDeck", { name: deck0.name });
     }
 
     duel.listeners.push((e) => {
@@ -4512,8 +4916,8 @@ async function playPvpMatch(match) {
       revealed[0] = revealed[1] = true;
       toast(spectating ? t("room.nowSpectating") : t("log.resuming"));
     } else {
-      toast(isHost ? t("duel.syncGuest") : t("duel.syncHost"));
-      await summonersEnter();
+    toast(isHost ? t("duel.syncGuest") : t("duel.syncHost"));
+    await summonersEnter();
     }
     try {
       await duel.play(duel.decks);
@@ -4696,7 +5100,11 @@ async function playRoomAiBroadcast(match) {
   } else {
     pvpCatchingUp = false;
     seed = (Math.random() * 0xffffffff) >>> 0 || 1;
-    const first = (QUICK_START || AUTO) ? Math.random() < 0.5 : await coinToss();
+    // AI대전(demo-draft/아레나): 항상 내가 선후공 · 서버대전+AI: 동전 랜덤
+    const soloAi = String(roomId) === "demo-draft";
+    const first = (QUICK_START || AUTO)
+      ? Math.random() < 0.5
+      : await coinToss({ forcePlayerChoose: soloAi });
     me = first ? 0 : 1;
     hostFirst = me === 0;
     matchId = match.matchId || `${roomId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -4832,7 +5240,8 @@ async function playMatch(match) {
     me = saved.me;
   } else {
     seed = (Math.random() * 0xffffffff) >>> 0 || 1;
-    const first = (QUICK_START || AUTO) ? Math.random() < 0.5 : await coinToss();
+    // AI대전(로컬): 항상 내가 선후공 선택
+    const first = (QUICK_START || AUTO) ? Math.random() < 0.5 : await coinToss({ forcePlayerChoose: true });
     me = first ? 0 : 1;
   }
   const store = {
@@ -5548,7 +5957,7 @@ async function start() {
     if (!ok) return;
     btn.disabled = true;
     try {
-      if (surrendering) await surrendering();
+    if (surrendering) await surrendering();
     } catch (err) {
       console.warn("surrender failed", err);
     }

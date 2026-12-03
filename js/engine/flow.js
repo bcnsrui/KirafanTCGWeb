@@ -625,8 +625,8 @@ Object.assign(Duel.prototype, {
     return !this.fieldCards(p, u.s ? loc : 0, u.o ? loc : 0).some((c) => c !== card && c.faceup && matches(c));
   },
 
-  async summon(card, p) {
-    this.specialSummon([card], p, p, this.C.POS_FACEUP_ATTACK, null, true);
+  async summon(card, p, preferredSeq = null) {
+    this.specialSummon([card], p, p, this.C.POS_FACEUP_ATTACK, null, true, preferredSeq);
     await this.settle();
     await this.processTriggers();
     await this.openAiWindow();
@@ -754,9 +754,14 @@ Object.assign(Duel.prototype, {
     const p = this.turnPlayer;
     while (!this.over) {
       const options = [...this.summonOptions(p), ...this.activateOptions(p, "idle"), { kind: K.TO_BP }];
-      const o = pickOption(options, await this.ask(p, { type: "idle", options }), [K.TO_BP]);
+      const answer = await this.ask(p, { type: "idle", options });
+      const index = answer && typeof answer === "object" && !Array.isArray(answer)
+        ? answer.index : answer;
+      const preferredSeq = answer && typeof answer === "object" && !Array.isArray(answer)
+        ? answer.seq : null;
+      const o = pickOption(options, index, [K.TO_BP]);
       if (o.kind === K.TO_BP) break;
-      if (o.kind === K.SPSUMMON) await this.summon(o.card, p);
+      if (o.kind === K.SPSUMMON) await this.summon(o.card, p, preferredSeq);
       else await this.activateFromMenu(o.effect, p);
     }
     this.resetPhase(C.PHASE_MAIN1);
