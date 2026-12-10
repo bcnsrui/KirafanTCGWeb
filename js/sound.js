@@ -49,19 +49,22 @@ function start(audio) {
   });
 }
 
-/** a random piece of the situation's music (duel, advantage, disadvantage, win, lose, menu, deck), looping
- *  but for a win or a loss; the same situation again keeps the piece that plays */
+/** a random piece of the situation's music
+ *  (duel, advantage, disadvantage, win, lose, menu/deck, arena), looping
+ *  but for a win or a loss; the same situation again keeps the piece that plays.
+ *  deck ≡ menu (shared lobby pool under sound/BGM/menu/). */
 export function playBgm(situation) {
-  if (music && music.situation === situation) return;
+  const key = situation === "deck" ? "menu" : situation;
+  if (music && music.situation === key) return;
   stopBgm();
-  const files = manifest?.bgm[situation];
+  const files = manifest?.bgm[key] || (key === "menu" ? manifest?.bgm?.deck : null);
   if (!files || !files.length) return;
   const name = files[Math.floor(Math.random() * files.length)];
-  const rel = `sound/BGM/${situation}/${name}`;
+  const rel = `sound/BGM/${key}/${name}`;
   const audio = new Audio();
-  audio.loop = situation !== "win" && situation !== "lose";
+  audio.loop = key !== "win" && key !== "lose";
   audio.volume = volume("bgm");
-  music = { audio, situation };
+  music = { audio, situation: key };
   mediaUrl(rel).then((url) => {
     if (music?.audio !== audio) return;
     audio.src = url;
@@ -76,6 +79,11 @@ export function stopBgm() {
   if (!music) return;
   music.audio.pause();
   music = null;
+}
+
+/** Current looping/situation key, or null when nothing is playing. */
+export function bgmSituation() {
+  return music?.situation || null;
 }
 
 /** Play a file under sound/. volKind: voice (creamate lines) or sfx (shuffle etc.).

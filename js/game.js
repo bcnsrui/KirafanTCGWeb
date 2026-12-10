@@ -2,14 +2,15 @@ import { toast } from "./ui.js";
 import {
   ATTRIBUTE_ICONS, aiRecipeLabel, loadAiDecks, loadCards, setupTextSize, writeCardInfo,
 } from "./decks.js";
-import { newDuel, describe } from "./engine/index.js?v=summonSlot1";
-import { DuelEnd, K, NOOP_DESCS } from "./engine/flow.js?v=summonSlot1";
+import { newDuel, describe } from "./engine/index.js?v=ntCounter1";
+import { DuelEnd, K, NOOP_DESCS } from "./engine/flow.js?v=ntCounter1";
 import { puzzlePlayer, simplePlayer, SANCTUARY_HINT, SANCTUARY_ONE_HINT } from "./engine/players.js?v=aiDelay800";
 import { modelPlayer } from "./ai/agent.js?v=aiDelay800";
+import { scoreAsk, actionKeyFromRec } from "./ai/eval-log.js?v=extraAct1";
 import {
-  loadSounds, playBgm, playClose, playCue, playDraw, playOpen, playPhase, playShuffle,
+  bgmSituation, loadSounds, playBgm, playClose, playCue, playDraw, playOpen, playPhase, playShuffle,
   playTurnStart, setVolume, voice, volume,
-} from "./sound.js?v=15";
+} from "./sound.js?v=truthBgm1";
 import { FORMAT, deleteReplay, diff, getReplay, saveReplay, unpack } from "./replays.js";
 import { makeMatchRecord, submitMatchRecord } from "./records.js";
 import { API_BASE } from "./config.js";
@@ -19,11 +20,11 @@ import {
   postPvpCoin, postPvpResign, postPvpResume, seededRng, waitPvpCoin, waitPvpInit, watchPvpChat,
   watchPvpPresence,
 } from "./pvp.js?v=awayNick1";
-import { deleteRoom, fetchRooms } from "./lobby-rooms.js";
+import { deleteRoom, fetchRooms } from "./lobby-rooms.js?v=hostSpectate1";
 import { currentNick, loadMatchData, saveMatch } from "./match-store.js";
 import { getLang, puzzlesDataUrl } from "./lang.js";
 import { setupSideLang } from "./side-settings.js?v=langReload1";
-import { applyI18n, t } from "./ui-i18n.js?v=i18n54";
+import { applyI18n, t } from "./ui-i18n.js?v=counterPass1";
 import { loadJson, mediaUrl } from "./local-assets.js?v=4";
 import { bindBoardFit, fitFieldContent } from "./stage-scale.js?v=14";
 import { clearLocalDevCaches } from "./dev-cache.js?v=4";
@@ -187,6 +188,7 @@ function el(tag, className, text) {
 function face(id, live = null) {
   const card = cards.get(id);
   const box = el("div", "card-face");
+  box.dataset.code = String(id || 0);
   const img = el("img");
   setPic(img, `pics/small/${id}.jpg`);
   img.alt = card ? card.name : "";
@@ -512,6 +514,20 @@ function syncTruthFaceMoods(state) {
   }
 }
 
+/** 진실의 손: 내 성전 < 상대 → 유리(advantage), 아니면 불리(disadvantage). 승패 BGM은 기본 유지. */
+function syncTruthBgm(state, { ignoreEnd = false } = {}) {
+  if (!state) return;
+  const cur = bgmSituation();
+  if (!ignoreEnd && (cur === "win" || cur === "lose")) return;
+  const p = state.me;
+  const o = state.op;
+  if (!p?.truth) {
+    playBgm("duel");
+    return;
+  }
+  playBgm(p.sanctuaryLevel < o.sanctuaryLevel ? "advantage" : "disadvantage");
+}
+
 function faceMoodFromEvent(e) {
   if (!duel || replaying || !e) return;
   const C = duel.C;
@@ -623,7 +639,6 @@ function summonerBox(p, other, side = "me") {
   const deckStat = stat("deck", t("game.deckPile"), p.deck, "assets/icons/deck-book.png");
   deckStat.title = t("game.pileTotal", { title: t("game.deckPile"), n: p.deck });
   stats.append(level, stones, deckStat);
-  if (p.truth) stats.append(el("div", "truth", t("game.truthHand")));
 
   // stand → stats (nickname shown on village mark)
   box.append(stand, stats);
@@ -1358,6 +1373,7 @@ function draw(state, { fx = true, speed = 1, ahead = null } = {}) {
   const before = lastDrawn;
   lastDrawn = state;
   syncTruthFaceMoods(state);
+  syncTruthBgm(state);
   if (fx && before) queueMicrotask(() => cardFx(before, state, speed));   // (once the board is drawn)
   const from = fx && before ? handPlaces() : null;   // (where the hands' cards were, before they are drawn again)
   pileSections = null;
@@ -1366,7 +1382,12 @@ function draw(state, { fx = true, speed = 1, ahead = null } = {}) {
   if (fx) stiffTurns(before, state, speed);
   requestAnimationFrame(() => fitFieldContent());
   if (pileSections) pileSections();
-  document.getElementById("op-hand").replaceChildren(...state.op.hand.map(() => back("op", state.op.summoner)));
+  const revealOpHand = replaying && state.op.hand.some((c) => c && c.code);
+  document.getElementById("op-hand").replaceChildren(
+    ...(revealOpHand
+      ? state.op.hand.map((c) => (c?.code ? leveled(c.code) : back("op", state.op.summoner)))
+      : state.op.hand.map(() => back("op", state.op.summoner))),
+  );
   document.getElementById("my-hand").replaceChildren(
     ...(spectateMode
       ? state.me.hand.map(() => back("me", state.me.summoner))
@@ -1543,19 +1564,20 @@ function flushDraw() {
  * a count) whenever the log told something and before every decision, with the log's lines since the last one -
  * only what changed (replays.js diff). */
 // (cues: the voices said, [kind, code]; actor: the card that came out / used an effect / attacked last)
-const recorder = { frames: [], last: null, lines: [], cues: [], actor: 0, attack: null, thrust: false, id: null };
+const recorder = { frames: [], last: null, lines: [], cues: [], actor: 0, attack: null, thrust: false, id: null, evals: [], modelUpdate: null };
 
 function savedState(state) {
-  const side = (p, mine) => ({
+  // Both hands as codes so replays can show the opponent's cards face-up.
+  const side = (p) => ({
     name: p.name, summoner: p.summoner, truth: p.truth, alchemist: [...p.alchemist],
-    hand: mine ? p.hand.map((c) => c.code) : p.hand.length,
+    hand: (p.hand || []).map((c) => (typeof c === "number" ? c : Number(c?.code || c) || 0)).filter(Boolean),
     deck: p.deck, village: p.village, dotte: p.dotte, placed: p.placed, fallen: p.fallen,
     battle: p.battle.map((b) => b && { id: b.id, hp: b.hp, maxHp: b.maxHp, atk: b.atk, attacks: b.attacks,
       stiff: b.stiff, status: b.status, aggro: b.aggro }),
     support: p.support.map((c) => (c ? c.code : 0)),
     sanctuaryLevel: p.sanctuaryLevel, fieldLevel: p.fieldLevel, limit: p.limit,
   });
-  return { turn: state.turn, phase: state.phase, turnPlayer: state.turnPlayer, me: side(state.me, true), op: side(state.op, false) };
+  return { turn: state.turn, phase: state.phase, turnPlayer: state.turnPlayer, me: side(state.me), op: side(state.op) };
 }
 
 /** a saved state as draw() takes it */
@@ -1845,11 +1867,11 @@ function actorOf(e) {
 }
 
 /** state: the board kept earlier for this frame (flushSanctuary), else as it is now */
-function recordFrame(kept = null) {
+function recordFrame(kept = null, opts = {}) {
   if (!duel || replaying) return;
   const state = kept || savedState(boardState());
   const change = diff(recorder.last, state);
-  if (!change && !recorder.lines.length && !recorder.cues.length && !recorder.actor && !recorder.attack
+  if (!opts.force && !change && !recorder.lines.length && !recorder.cues.length && !recorder.actor && !recorder.attack
     && !recorder.thrust) return;
   const frame = { s: change || {}, l: recorder.lines.splice(0) };
   if (recorder.cues.length) frame.v = recorder.cues.splice(0);
@@ -1943,6 +1965,10 @@ async function keepReplay(match, result) {
       },
       vsAi,
       pvp: !!(match?.pvp || (match?.roomId && !vsAi)),
+      viewerSeat: me,
+      nicks: [...names],
+      evals: recorder.evals.slice(),
+      modelUpdate: recorder.modelUpdate,
     };
     // IndexedDB / 디스크에 못 넣는 참조·순환 제거
     const payload = JSON.parse(JSON.stringify(raw));
@@ -1982,7 +2008,19 @@ function log(text) {
   if (!replaying) recorder.lines.push(text);
 }
 
-const who = (p) => (p === me ? t("game.me") : t("game.opp"));
+function autoSeatNicks() {
+  if (!AUTO) return null;
+  const q = new URLSearchParams(location.search);
+  const a = (q.get("a") || "").trim();
+  const b = (q.get("b") || "").trim();
+  return a && b ? [a, b] : null;
+}
+
+const who = (p) => {
+  const n = names[p];
+  if (n && !/ · |\[AI\]/.test(n)) return n;
+  return p === me ? t("game.me") : t("game.opp");
+};
 
 function effectText(desc) {
   return desc && !NOOP_DESCS.has(desc) ? describe(desc) : "";
@@ -3026,7 +3064,7 @@ function answerMenu(i, extra = null) {
   if (extra && typeof extra === "object" && extra.seq != null) {
     resolve({ index: i, seq: Number(extra.seq) });
   } else {
-    resolve(i);
+  resolve(i);
   }
 }
 
@@ -3583,9 +3621,13 @@ function askCards(d) {
   const standbyDotte = d.hint === STANDBY_DOTTE_HINT;
   const attack = d.hint === ATTACK_HINT;
   const village = d.hint === VILLAGE_HINT;
+  // 같은 힌트를 쓰러진 성채석과 패→마을(카렌 등장 등)이 같이 쓴다. 패 선택에는 쓰러짐 문구를 붙이지 않는다.
+  const villageHand = village && d.cards.length > 0
+    && d.cards.every((c) => c.location === duel.C.LOCATION_HAND);
   const isBattle = (c) => !!cards.get(c.code)?.battle;
   const range = d.min === d.max ? String(d.max) : `${d.min}~${d.max}`;
   const what = attack ? t("duel.pickAttack")
+    : villageHand ? t("duel.pickHandVillage")
     : village ? t("duel.pickVillage")
       : standbyDotte ? t("duel.standbyDotte")
       : describe(d.hint) || t("duel.pickCards", { n: range });
@@ -3689,9 +3731,12 @@ function updatePickBar() {
   const range = d.min === d.max ? String(d.max) : `${d.min}~${d.max}`;
   const ok = document.getElementById("select-ok");
   const instant = isInstantPickKind(kind) && d.max === 1 && d.min >= 1;
-  setPickOkVisible(ok, !instant);
+  const emptySkip = picked.length === 0 && d.min === 0;
+  // min 0 + 취소 가능(추가 경직 등): 「선택 안 함」은 취소와 같은 빈 선택이라 버튼을 두지 않는다
+  const cancelCoversSkip = emptySkip && !!d.cancelable && noneLabel === t("duel.dontSelect");
+  setPickOkVisible(ok, !instant && !cancelCoversSkip);
   ok.disabled = picked.length < d.min || picked.length > d.max;
-  ok.textContent = picked.length === 0 && d.min === 0 ? noneLabel : okLabel;
+  ok.textContent = emptySkip ? noneLabel : okLabel;
   const hint = !instant && picked.length > 0 && !ok.disabled ? rightClickPickHint(kind) : "";
   line.textContent = t("duel.pickCount", { cur: picked.length, range })
     + (text ? ` · ${text}` : "")
@@ -3718,15 +3763,13 @@ function askOnBoard(d, { title, mark, kind, okLabel, status, noneLabel, zoneDrag
   const ok = document.getElementById("select-ok");
   const cancel = document.getElementById("select-cancel");
   cancel.textContent = t("game.cancel");
-  const instant = isInstantPickKind(kind) && d.max === 1 && d.min >= 1;
-  setPickOkVisible(ok, !instant);
   setPickCancelVisible(cancel, !!d.cancelable);
   updatePickBar();
   bar.hidden = false;
   draw(boardState());
   refreshPickDropZones();
   setPickCancelVisible(cancel, !!d.cancelable);
-  setPickOkVisible(ok, !instant);
+  updatePickBar();
   return new Promise((resolve) => {
     const done = (value) => {
       const drag = pickZoneDrag;
@@ -3799,9 +3842,11 @@ function chooseCards({ title, note, ids, places, min, max, cancelable, mark, kin
     const { text, warn } = status ? status(picked) : {};
     const range = min === max ? String(max) : `${min}~${max}`;
     const instant = isInstantPickKind(kind) && max === 1 && min >= 1;
-    setPickOkVisible(ok, !instant);
+    const emptySkip = picked.length === 0 && min === 0;
+    const cancelCoversSkip = emptySkip && !!cancelable && emptyLabel === t("duel.dontSelect");
+    setPickOkVisible(ok, !instant && !cancelCoversSkip);
     ok.disabled = picked.length < min || picked.length > max;
-    ok.textContent = picked.length === 0 && min === 0 ? emptyLabel : okLabel;
+    ok.textContent = emptySkip ? emptyLabel : okLabel;
     const hint = !instant && picked.length > 0 && !ok.disabled ? rightClickPickHint(kind) : "";
     line.textContent = t("duel.pickCount", { cur: picked.length, range })
       + (text ? ` · ${text}` : "")
@@ -3828,9 +3873,8 @@ function chooseCards({ title, note, ids, places, min, max, cancelable, mark, kin
     });
     return button;
   }));
-  update();
-  setPickOkVisible(ok, !(isInstantPickKind(kind) && max === 1 && min >= 1));
   setPickCancelVisible(cancel, !!cancelable);
+  update();
   box.hidden = false;
   return new Promise((resolve) => {
     const done = (value) => {
@@ -3976,7 +4020,18 @@ async function loadMatch() {
     const list = fixed && all.some((d) => d.level === fixed) ? all.filter((d) => d.level === fixed) : all;
     const pick = () => list[Math.floor(Math.random() * list.length)];
     const level = fixed || 1 + Math.floor(Math.random() * 4);
-    return { level, bot: bots[level] || "", ai: pick(), me: pick() };
+    const nickA = (new URLSearchParams(location.search).get("a") || "").trim();
+    const nickB = (new URLSearchParams(location.search).get("b") || "").trim();
+    const made = { level, bot: bots[level] || "", ai: pick(), me: pick() };
+    if (nickA && nickB) {
+      made.localNick = nickA;
+      made.host = nickA;
+      made.opp = nickB;
+      made.vsAi = false;
+      made.pvp = false;
+      made.bot = "";
+    }
+    return made;
   }
 
   const params = new URLSearchParams(location.search);
@@ -4226,12 +4281,128 @@ async function opponent(match, delay = AI_DELAY) {
   }
 }
 
+/** 성전·엔드 마을 등 다장 픽: 한 장씩 다른 프레임에 붙여 리플레이에서 단계별로 본다. */
+const SPLIT_PICK_AK = new Set(["sanctuary", "village"]);
+
+function isSplitPickAk(ak) {
+  return SPLIT_PICK_AK.has(ak);
+}
+
+function stampMultiPickSteps(recs) {
+  const sn = recs.length;
+  for (let i = 0; i < sn; i++) {
+    recs[i].si = i + 1;
+    recs[i].sn = sn;
+  }
+}
+
+function pushScoredEvals(recs) {
+  if (!recs?.length) return;
+  const ak0 = recs[0].ak || actionKeyFromRec(recs[0]);
+  const multi = recs.length > 1
+    && isSplitPickAk(ak0)
+    && recs.every((r) => (r.ak || actionKeyFromRec(r)) === ak0);
+  if (!multi) {
+    recorder.evals.push(...recs);
+    return;
+  }
+  stampMultiPickSteps(recs);
+  for (let i = 0; i < recs.length; i++) {
+    if (i > 0) recordFrame(null, { force: true });
+    recs[i].fi = Math.max(0, recorder.frames.length - 1);
+    recorder.evals.push(recs[i]);
+  }
+}
+
+/**
+ * 옛 리플레이: 성전·마을 다장 픽이 같은 fi에 묶여 있으면 빈 프레임을 끼워 1장씩 스크럽되게 한다.
+ */
+function expandMultiPickEvalFrames(replay) {
+  const evals = replay?.evals;
+  const frames = replay?.frames;
+  if (!Array.isArray(evals) || !Array.isArray(frames) || evals.length < 2) return;
+
+  const groups = [];
+  for (let i = 0; i < evals.length;) {
+    const r = evals[i];
+    const ak = r?.ak || actionKeyFromRec(r);
+    if (!r || r.fi == null || !isSplitPickAk(ak)) {
+      i += 1;
+      continue;
+    }
+    const { fi, p } = r;
+    const idxs = [i];
+    let j = i + 1;
+    while (j < evals.length) {
+      const n = evals[j];
+      const nak = n?.ak || actionKeyFromRec(n);
+      if (!n || n.fi !== fi || n.p !== p || nak !== ak) break;
+      idxs.push(j);
+      j += 1;
+    }
+    if (idxs.length > 1) groups.push({ fi, idxs });
+    i = j;
+  }
+  if (!groups.length) return;
+
+  groups.sort((a, b) => b.fi - a.fi);
+  for (const g of groups) {
+    const extra = g.idxs.length - 1;
+    const at = g.fi;
+    if (extra <= 0 || at < 0 || at >= frames.length) continue;
+    frames.splice(at + 1, 0, ...Array.from({ length: extra }, () => ({ s: {}, l: [] })));
+    for (const rec of evals) {
+      if (rec && rec.fi != null && rec.fi > at) rec.fi += extra;
+    }
+    for (let k = 1; k < g.idxs.length; k++) evals[g.idxs[k]].fi = at + k;
+    stampMultiPickSteps(g.idxs.map((ix) => evals[ix]));
+  }
+}
+
+/** 이미 프레임이 갈린 성전·마을 픽에도 (n/m)용 si/sn을 붙인다. */
+function annotateMultiPickSteps(replay) {
+  const evals = replay?.evals;
+  if (!Array.isArray(evals) || evals.length < 2) return;
+  for (let i = 0; i < evals.length;) {
+    const r = evals[i];
+    const ak = r?.ak || actionKeyFromRec(r);
+    if (!r || r.fi == null || !isSplitPickAk(ak)) {
+      i += 1;
+      continue;
+    }
+    const idxs = [i];
+    let j = i + 1;
+    while (j < evals.length) {
+      const n = evals[j];
+      const nak = n?.ak || actionKeyFromRec(n);
+      if (!n || n.p !== r.p || nak !== ak || n.fi == null) break;
+      const prev = evals[idxs[idxs.length - 1]];
+      if (n.fi !== prev.fi && n.fi !== prev.fi + 1) break;
+      idxs.push(j);
+      j += 1;
+    }
+    if (idxs.length > 1) stampMultiPickSteps(idxs.map((ix) => evals[ix]));
+    i = j;
+  }
+}
+
 function recordedPlayer(player) {
   const wrapped = Object.create(player);
-  wrapped.ask = (...args) => {
+  wrapped.ask = async (duelArg, decision) => {
     flushSanctuary();
-    recordFrame();
-    return player.ask(...args);
+    recordFrame(null, { force: true });
+    const answer = await player.ask(duelArg, decision);
+    if (!replaying && !spectateMode) {
+      try {
+        const frameIndex = Math.max(0, recorder.frames.length - 1);
+        const { update, recs } = await scoreAsk(duelArg, decision, answer, { frameIndex });
+        if (update != null) recorder.modelUpdate = update;
+        pushScoredEvals(recs);
+      } catch (err) {
+        console.warn("eval score failed", err);
+      }
+    }
+    return answer;
   };
   return wrapped;
 }
@@ -4444,6 +4615,10 @@ function flushReplayOnUnload(match) {
       })(),
       vsAi: !!match.vsAi,
       pvp: !!(match.pvp || (match.roomId && !match.vsAi)),
+      viewerSeat: me,
+      nicks: [...names],
+      evals: recorder.evals.slice(),
+      modelUpdate: recorder.modelUpdate,
     };
     let saved;
     try {
@@ -5263,11 +5438,14 @@ async function playMatch(match) {
   const mine = { main: match.me.main, summoner: match.me.summoner };
   const theirs = { main: match.ai.main, summoner: match.ai.summoner };
   duel.decks = me === 0 ? [mine, theirs] : [theirs, mine];
+  const autoNicks = autoSeatNicks();
   const aiName = aiSideLabel(match);
   const myLabel = localizeSideName(match.me.name);
-  names = me === 0
+  names = autoNicks
+    ? (me === 0 ? [...autoNicks] : [autoNicks[1], autoNicks[0]])
+    : (me === 0
     ? [t("game.meDeck", { name: myLabel }), aiName]
-    : [aiName, t("game.meDeck", { name: myLabel })];
+      : [aiName, t("game.meDeck", { name: myLabel })]);
   duel.listeners.push((e) => {
     if (!isSanctuaryPut(e)) flushSanctuary();
     logEntry(e);
@@ -5402,6 +5580,603 @@ async function playPuzzle(id) {
   location.href = go;
 }
 
+/**
+ * listed 결정은 100%/양수 1칸이어도 표를 유지한다.
+ * (옵션 배열이 비어 있거나 깨진 기록만 건너뛴다.)
+ */
+function replayOddsTrivial(rec) {
+  if (replayOddsListed(rec)) {
+    const opts = rec?.o || [];
+    const pr = rec?.pr || [];
+    return opts.length < 1 || pr.length < 1;
+  }
+  const pr = rec?.pr || [];
+  if (pr.length < 2) return true;
+  const c = Number(rec?.c);
+  const chosenPct = Number.isFinite(c) && c >= 0 && c < pr.length ? (Number(pr[c]) || 0) : 0;
+  if (chosenPct >= 100) return true;
+  const positive = pr.filter((p) => p > 0);
+  if (positive.length <= 1 && chosenPct > 0) return true;
+  return false;
+}
+
+/** 리플레이 확률표를 갱신할 선택 (요청된 페이즈·상황 전부). */
+function replayOddsListed(rec) {
+  const ph = String(rec?.ph || "");
+  const ak = rec?.ak || actionKeyFromRec(rec);
+  const battle = /배틀|데미지/.test(ph);
+  const main = ph === "메인" || ph === "메인2";
+
+  // 개막·드로우 성전
+  if (ak === "sanctuary") return true;
+  // 스탠바이 돗테 (카드·예아니오)
+  if (ak === "dotte") return true;
+  // 메인 소환(배틀/서포트)
+  if (main && ak === "summon") return true;
+  // 등장·통상공격·돗테·서포트 대상 (단일·복수)
+  if (rec.src === "appear" || rec.src === "atk" || rec.src === "totte" || rec.src === "support") {
+    return true;
+  }
+  // 배틀: 공격/서포트 소환 선택, 카운터(체인안함 포함)
+  if (battle && ak === "attack") return true;
+  if (ak === "counter") return true;
+  // 엔드 패상한·쓰러진 성전석 → 마을
+  if (ak === "village") return true;
+  // 카드가 묻는 예/아니오
+  if (ak === "yesno") return true;
+  // 기타 대상 선택 (추가 경직·회복·이동·여러 장 등)
+  if (ak === "card") return true;
+  return false;
+}
+
+function latestReplayOdds(evals, at) {
+  let best = null;
+  for (const rec of evals || []) {
+    if (!rec || rec.fi == null || rec.fi > at) continue;
+    if (!replayOddsListed(rec) || replayOddsTrivial(rec)) continue;
+    if (!best || rec.fi > best.fi) best = rec;
+    else if (rec.fi === best.fi && (rec.o?.length || 0) > (best.o?.length || 0)) best = rec;
+  }
+  return best;
+}
+
+let replayAiOddsPos = null;
+let replayAiOddsHidden = false;
+
+function placeReplayAiOddsShow(showBtn) {
+  if (!showBtn || !replayAiOddsPos) return;
+  showBtn.style.left = `${replayAiOddsPos.left}px`;
+  showBtn.style.top = `${replayAiOddsPos.top}px`;
+  showBtn.style.bottom = "auto";
+}
+
+function bindReplayAiOddsDrag(panel) {
+  if (!panel || panel.dataset.dragBound) return;
+  panel.dataset.dragBound = "1";
+  let drag = null;
+  panel.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || panel.hidden) return;
+    if (e.target.closest("button")) return;
+    const board = document.getElementById("board");
+    if (!board) return;
+    e.preventDefault();
+    const s = boardScale() || 1;
+    const br = board.getBoundingClientRect();
+    const pr = panel.getBoundingClientRect();
+    const left = replayAiOddsPos ? replayAiOddsPos.left : (pr.left - br.left) / s;
+    const top = replayAiOddsPos ? replayAiOddsPos.top : (pr.top - br.top) / s;
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
+    panel.style.bottom = "auto";
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left, top, scale: s };
+    panel.classList.add("is-dragging");
+    try { panel.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  });
+  panel.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    const board = document.getElementById("board");
+    let left = drag.left + (e.clientX - drag.x) / drag.scale;
+    let top = drag.top + (e.clientY - drag.y) / drag.scale;
+    if (board) {
+      const keep = 48;
+      left = Math.min(board.clientWidth - keep, Math.max(keep - panel.offsetWidth, left));
+      top = Math.min(board.clientHeight - keep, Math.max(keep - panel.offsetHeight, top));
+    }
+    panel.style.left = `${left}px`;
+    panel.style.top = `${top}px`;
+    panel.style.bottom = "auto";
+    replayAiOddsPos = { left, top };
+  });
+  const endDrag = (e) => {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    drag = null;
+    panel.classList.remove("is-dragging");
+  };
+  panel.addEventListener("pointerup", endDrag);
+  panel.addEventListener("pointercancel", endDrag);
+  const hideBtn = document.getElementById("replay-ai-odds-hide");
+  const showBtn = document.getElementById("replay-ai-odds-show");
+  hideBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    replayAiOddsHidden = true;
+    panel.hidden = true;
+    clearReplayAiOddsBadges();
+    if (showBtn) {
+      placeReplayAiOddsShow(showBtn);
+      showBtn.hidden = false;
+    }
+  });
+  showBtn?.addEventListener("click", () => {
+    replayAiOddsHidden = false;
+    showBtn.hidden = true;
+    panel.hidden = false;
+    if (replayAiOddsLastRec) paintReplayOddsBadges(replayAiOddsLastRec);
+  });
+}
+
+bindReplayAiOddsDrag(document.getElementById("replay-ai-odds"));
+
+function replayOddsLabel(raw) {
+  const text = String(raw ?? "").trim();
+  if (/^체인안함|^대응 안함/.test(text)) return "대응 안함";
+  const name = text
+    .replace(/\s*\[[^\]]*\]/g, "")
+    .replace(/^(일반소환|소환|효과발동|효과선택|세트|마함세트|체인발동|추가 발동|카드선택)\s+/, "")
+    .trim();
+  return name || text;
+}
+
+/** 공격 선택: 돗테오키 / 통상공격을 접두로 구분해 표기 */
+function attackChoiceOddLabel(raw) {
+  const text = String(raw ?? "").trim();
+  if (/^체인안함|^대응 안함/.test(text)) return "대응 안함";
+  const s = text
+    .replace(/\s*\[[^\]]*\]/g, "")
+    .replace(/\s*\(변화 없음\)\s*$/, "")
+    .trim();
+  if (/^효과발동\s+/.test(s)) {
+    const name = s.replace(/^효과발동\s+/, "").trim();
+    return name ? `돗테오키 ${name}` : "돗테오키";
+  }
+  if (/^통상공격\s+/.test(s)) return s;
+  if (/^(메인2로|엔드페이즈로|배틀페이즈로)$/.test(s)) return s;
+  return replayOddsLabel(text);
+}
+
+const BATTLE_PLACE_NAMES = ["왼쪽", "중앙", "오른쪽"];
+
+function clearReplayAiOddsBadges() {
+  document.querySelectorAll(".card-face .ai-prob-badge").forEach((n) => n.remove());
+}
+
+function parseReplayOddsBattleSeat(label) {
+  const s = String(label || "");
+  const old = s.match(/\((내|상대)\s+(\d+)번 자리[^)]*\)/);
+  if (old) {
+    const who = old[1];
+    const seq = Number(old[2]);
+    const idx = BATTLE_SEQS.indexOf(seq);
+    if (idx < 0) return null;
+    const place = who === "내" ? BATTLE_PLACE_NAMES[idx] : BATTLE_PLACE_NAMES[2 - idx];
+    return { who, seq, place };
+  }
+  const neu = s.match(/\((왼쪽|중앙|오른쪽)\)\s*$/);
+  if (neu) {
+    const place = neu[1];
+    const idx = BATTLE_PLACE_NAMES.indexOf(place);
+    return {
+      who: "",
+      seq: idx >= 0 ? BATTLE_SEQS[idx] : -1,
+      place,
+    };
+  }
+  return null;
+}
+
+function aggregateReplayOdds(rec) {
+  const labels = rec.o || [];
+  const probs = rec.pr || [];
+  const codes = rec.cd || [];
+  const map = new Map();
+  for (let i = 0; i < labels.length; i++) {
+    const label = String(labels[i] || `?${i}`);
+    const pct = Number(probs[i]) || 0;
+    const code = Number(codes[i]) || 0;
+    const kind = (label.match(/^(소환|일반소환|효과발동|카드선택|통상공격|체인발동|추가 발동|체인안함|대응 안함|세트|마함세트|배틀페이즈로|엔드페이즈로|메인2로)/) || [""])[0];
+    const seatInfo = parseReplayOddsBattleSeat(label);
+    const seat = seatInfo && seatInfo.seq >= 0
+      ? `(${seatInfo.who || "내"} ${seatInfo.seq}번 자리)`
+      : "";
+    const short = replayOddsLabel(label);
+    let key;
+    // 배틀 자리 트윈은 자리별로 유지
+    if (seatInfo && kind === "카드선택") key = `${kind}:${code || short}:seq${seatInfo.seq}:${seatInfo.who || ""}`;
+    else if (seatInfo && /^(통상공격|효과발동)$/.test(kind)) key = `${kind}:${code || short}:seq${seatInfo.seq}`;
+    // 패의 동명/동코드(성전·소환·돗테 카드선택): 확률 합산
+    else if (/^(소환|일반소환)$/.test(kind)) key = `소환:${code || short}`;
+    else if (kind === "카드선택" && !seatInfo) key = `카드선택:${code || short}`;
+    else key = `${kind || "x"}:${short}${seat ? `:${seat}` : ""}`;
+    let g = map.get(key);
+    if (!g) {
+      g = {
+        kind: /^(소환|일반소환)$/.test(kind) ? "소환" : kind,
+        code, label, seat, place: seatInfo?.place || "",
+        pct: 0, chosen: false, best: false,
+      };
+      map.set(key, g);
+    }
+    g.pct += pct;
+    if (code && !g.code) g.code = code;
+    if (i === rec.c) g.chosen = true;
+    if (i === rec.b) g.best = true;
+  }
+  return [...map.values()]
+    .map((g) => ({ ...g, pct: Math.round(g.pct) }))
+    .sort((a, b) => {
+      if (a.chosen !== b.chosen) return a.chosen ? -1 : 1;
+      return b.pct - a.pct;
+    });
+}
+
+/** 실선택: 최선=초록, 차선(>3%)=주황, ≤3%=빨강 / 비선택: 최선만 초록 */
+function replayOddsRowClass(g, rows) {
+  const maxPct = rows.reduce((m, r) => Math.max(m, r.pct), 0);
+  if (g.chosen) {
+    if (g.pct <= 3) return "is-upset";
+    if (g.pct >= maxPct) return "is-chosen";
+    return "is-alt";
+  }
+  const chosenIsBest = rows.some((r) => r.chosen && r.pct >= maxPct);
+  if (!chosenIsBest && g.pct >= maxPct) return "is-best";
+  return "";
+}
+
+function replayHandForSeat(seat) {
+  return document.getElementById(seat === me ? "my-hand" : "op-hand");
+}
+
+function replayRowForSeat(seat) {
+  return document.getElementById(seat === me ? "my-row" : "op-row");
+}
+
+function replaySideForSeat(seat) {
+  return Number(seat) === me ? "me" : "op";
+}
+
+function replayAiOddsBadgeRoots(rec) {
+  const hand = replayHandForSeat(rec.p);
+  const row = replayRowForSeat(rec.p);
+  const ak = rec.ak || actionKeyFromRec(rec);
+  const sample = String(rec.o?.[rec.c] ?? rec.o?.[0] ?? "");
+  const cardPick = /^카드선택/.test(sample);
+  // 돗테: 패 + 배틀만
+  if (ak === "dotte" || rec.ph === "스탠바이" && (ak === "card" || cardPick)) {
+    return [hand, row].filter(Boolean);
+  }
+  // 성전/소환: 패만 — 배틀·서포트의 동명 카드에는 붙이지 않음
+  if (ak === "summon" || ak === "sanctuary"
+    || /^(소환 |일반소환 )/.test(sample)
+    || rec.ph === "드로우"
+    || (cardPick && !rec.src && !/배틀|엔드|데미지/.test(rec.ph || ""))) {
+    return [hand].filter(Boolean);
+  }
+  // 엔드 패상한→마을: 패 / 쓰러진 성채석→마을: 성전
+  if (ak === "village" || (rec.ph === "엔드" && cardPick)) {
+    if (rec.ph === "엔드") return [hand].filter(Boolean);
+    const sanctuary = row?.querySelector(".sanctuary-zone");
+    return [sanctuary].filter(Boolean);
+  }
+  if (ak === "attack" || /^통상공격/.test(sample)) {
+    return [row].filter(Boolean);
+  }
+  // 효과 대상(등장/서포트/공격/돗테): 배틀·서포트만
+  if (rec.src === "appear" || rec.src === "support" || rec.src === "atk" || rec.src === "totte"
+    || ((ak === "card" || cardPick) && /배틀/.test(rec.ph || ""))) {
+    return [
+      document.getElementById("my-row"),
+      document.getElementById("op-row"),
+    ].filter(Boolean);
+  }
+  return [hand].filter(Boolean);
+}
+
+function faceOwnerSide(faceEl) {
+  if (faceEl.closest("#my-hand, #my-row")) return "me";
+  if (faceEl.closest("#op-hand, #op-row")) return "op";
+  return null;
+}
+
+function collectReplayAiOddsFaces(roots, code, seat = "", ownerSeat = null, place = "") {
+  const seatMatch = String(seat || "").match(/(내|상대)\s+(\d+)번 자리/);
+  if (seatMatch) {
+    const side = seatMatch[1] === "내" ? "me" : "op";
+    const seq = Number(seatMatch[2]);
+    const index = BATTLE_SEQS.indexOf(seq);
+    if (index >= 0) {
+      const faceEl = document.querySelector(
+        `#${side === "me" ? "my-row" : "op-row"} .battle-cell[data-index="${index}"] .card-face[data-code="${code}"]`,
+      );
+      return faceEl ? [faceEl] : [];
+    }
+  }
+  const placeIdx = BATTLE_PLACE_NAMES.indexOf(String(place || "").replace(/[()]/g, ""));
+  if (placeIdx >= 0 && ownerSeat != null) {
+    const side = replaySideForSeat(ownerSeat);
+    const faceEl = document.querySelector(
+      `#${side === "me" ? "my-row" : "op-row"} .battle-cell[data-index="${placeIdx}"] .card-face[data-code="${code}"]`,
+    );
+    return faceEl ? [faceEl] : [];
+  }
+  const ownerSide = ownerSeat == null ? null : replaySideForSeat(ownerSeat);
+  const out = [];
+  for (const root of roots) {
+    if (!root) continue;
+    for (const faceEl of root.querySelectorAll(`.card-face[data-code="${code}"]`)) {
+      if (faceEl.closest(".village-lane, .village-pile, .gauge-lane, .pile-list, .notices")) continue;
+      if (ownerSide) {
+        const side = faceOwnerSide(faceEl);
+        if (side && side !== ownerSide) continue;
+      }
+      out.push(faceEl);
+    }
+  }
+  if (ownerSeat == null && !seatMatch && out.length > 1) {
+    const sides = new Set(out.map(faceOwnerSide).filter(Boolean));
+    if (sides.size > 1) return [];
+  }
+  return out;
+}
+
+function paintReplayOddsBadges(rec) {
+  clearReplayAiOddsBadges();
+  if (!rec || replayAiOddsHidden) return;
+  const roots = replayAiOddsBadgeRoots(rec);
+  const ak = rec.ak || actionKeyFromRec(rec);
+  const handOnly = ak === "sanctuary" || ak === "summon" || rec.ph === "드로우"
+    || (ak === "village" && rec.ph === "엔드")
+    || (ak === "card" && !rec.src && !/배틀|엔드|데미지|스탠바이/.test(rec.ph || ""));
+  const rows = aggregateReplayOdds(rec);
+  for (const g of rows) {
+    const tone = replayOddsRowClass(g, rows);
+    if (!g.code || (g.pct < 1 && !g.chosen && tone !== "is-best")) continue;
+    if (!/^(소환|일반소환|카드선택|통상공격|효과발동)$/.test(g.kind)) continue;
+    let ownerSeat = null;
+    if (ak === "sanctuary" || ak === "summon" || ak === "dotte" || ak === "village"
+      || g.kind === "효과발동" || g.kind === "통상공격" || g.kind === "소환" || g.kind === "일반소환"
+      || (g.kind === "카드선택" && (ak === "sanctuary" || ak === "dotte" || ak === "village"
+        || rec.ph === "드로우" || rec.ph === "스탠바이" || rec.ph === "엔드" || handOnly))) {
+      ownerSeat = rec.p;
+    }
+    let faces = collectReplayAiOddsFaces(roots, g.code, g.seat, ownerSeat, g.place);
+    if (!faces.length && ownerSeat != null && /^(소환|일반소환|카드선택)$/.test(g.kind) && !g.seat) {
+      const fallbackRoots = ak === "village" && rec.ph !== "엔드"
+        ? [replayRowForSeat(rec.p)?.querySelector(".sanctuary-zone")].filter(Boolean)
+        : ak === "dotte"
+          ? [replayHandForSeat(rec.p), replayRowForSeat(rec.p)].filter(Boolean)
+          : [replayHandForSeat(rec.p)].filter(Boolean);
+      faces = collectReplayAiOddsFaces(fallbackRoots, g.code, "", ownerSeat, g.place);
+    }
+    if (handOnly) faces = faces.filter((f) => f.closest(".hand"));
+    for (const faceEl of faces) {
+      if (faceEl.querySelector(".ai-prob-badge")) continue;
+      const badge = el("span", "ai-prob-badge", `${g.pct}%`);
+      if (tone) badge.classList.add(tone);
+      faceEl.append(badge);
+    }
+  }
+}
+
+let replayAiOddsLastRec = null;
+
+function yesNoBlob(rec) {
+  return `${rec?.o?.[rec?.c] ?? ""} ${(rec?.o || []).map(String).join(" ")}`;
+}
+
+function isAppearChoiceYesNoRec(rec) {
+  if (!rec) return false;
+  const blob = yesNoBlob(rec);
+  if (!/두번째 선택 효과|選択効果|second (?:choice )?effect/i.test(blob)) return false;
+  if (rec.ak === "yesno" || actionKeyFromRec(rec) === "yesno") return true;
+  const sample = String(rec.o?.[rec.c] ?? rec.o?.[0] ?? "");
+  return /^(예|아니오|효과사용)/.test(sample);
+}
+
+function isTotteokiExtraYesNoRec(rec) {
+  if (!rec) return false;
+  const blob = yesNoBlob(rec);
+  if (!/돗테오키 게이지를 추가로|とっておきゲージを追加|extra.*totteoki/i.test(blob)) return false;
+  if (rec.ak === "yesno" || actionKeyFromRec(rec) === "yesno") return true;
+  const sample = String(rec.o?.[rec.c] ?? rec.o?.[0] ?? "");
+  return /^(예|아니오)/.test(sample);
+}
+
+function simpleYesNoLabel(text) {
+  const s = String(text || "").trim();
+  if (/^(예|はい|Yes)/i.test(s)) return t("duel.yes");
+  if (/^(아니오|いいえ|No)/i.test(s)) return t("duel.no");
+  return replayOddsLabel(s);
+}
+
+function appearNameFromFrames(frames, at) {
+  const start = Number.isFinite(at) ? at : 0;
+  for (let i = start; i >= Math.max(0, start - 12); i--) {
+    for (const line of frames?.[i]?.l || []) {
+      const m = String(line || "").match(/[:：]\s*(.+?)\s*등장/);
+      if (m) return m[1].replace(/\([^)]*\)\s*$/, "").trim();
+    }
+  }
+  return "";
+}
+
+function parseEffectUseLine(line) {
+  const s = String(line || "").replace(/^[^:：]*[:：]\s*/, "");
+  let m = s.match(/^(.+?)이\(가\)\s+(.+?)에게\s+(.+?)을\(를\)\s+사용/);
+  if (m) return { name: m[1].trim(), target: m[2].trim(), what: m[3].trim() };
+  // 대상 없이 「○○이(가) 돗테오키 효과을(를) 사용」
+  m = s.match(/^(.+?)이\(가\)\s+(.+?)을\(를\)\s+사용/);
+  if (m) return { name: m[1].trim(), what: m[2].trim(), target: "" };
+  m = s.match(/^(.+?) used (.+?) on (.+)$/i);
+  if (m) return { name: m[1].trim(), what: m[2].trim(), target: m[3].trim() };
+  m = s.match(/^(.+?) used (.+)$/i);
+  if (m) return { name: m[1].trim(), what: m[2].trim(), target: "" };
+  m = s.match(/^(.+?)が(.+?)に(.+?)を使/);
+  if (m) return { name: m[1].trim(), target: m[2].trim(), what: m[3].trim() };
+  m = s.match(/^(.+?)が(.+?)を使/);
+  if (m) return { name: m[1].trim(), what: m[2].trim(), target: "" };
+  return null;
+}
+
+function activateNameFromOpt(text) {
+  const o = String(text || "");
+  if (/발동X|변화 없음/.test(o)) return "";
+  const m = o.match(/^(?:효과발동|체인발동|추가 발동)\s+(.+?)(?:\s*\[|$)/);
+  return m ? m[1].trim() : "";
+}
+
+/** 대상 선택을 고른 카드 이름 (직전 발동 eval → 근처 사용 로그). */
+function casterNameForTargetRec(rec, frames, at, evals) {
+  if (!rec) return "";
+  if (rec.src === "appear") return appearNameFromFrames(frames, at);
+  const start = Number.isFinite(at) ? at : 0;
+
+  // 1) 같은 플레이어의 가장 가까운 직전 발동/추가 발동 (옛 사용 로그보다 우선)
+  let best = null;
+  for (const e of evals || []) {
+    if (!e || e.fi == null || e.fi > start || e.fi < start - 16) continue;
+    if (e.p !== rec.p) continue;
+    const name = activateNameFromOpt(e.o?.[e.c]);
+    if (!name) continue;
+    if (!best || e.fi > best.fi) best = { fi: e.fi, name };
+  }
+  if (best) return best.name;
+
+  // 2) 픽 직전 짧은 구간의 사용 로그 (대상 없는 「돗테오키 효과 사용」 포함)
+  for (let i = start; i >= Math.max(0, start - 6); i--) {
+    for (const line of frames?.[i]?.l || []) {
+      const u = parseEffectUseLine(line);
+      if (u?.name) return u.name;
+    }
+  }
+  // 3) 픽 직후 사용 로그 (대상이 로그에 같이 찍히는 경우)
+  for (let i = start; i <= Math.min((frames?.length || 1) - 1, start + 4); i++) {
+    for (const line of frames?.[i]?.l || []) {
+      const u = parseEffectUseLine(line);
+      if (u?.name) return u.name;
+    }
+  }
+  return "";
+}
+
+function appearShortName(full) {
+  const parts = String(full || "").trim().split(/\s+/).filter(Boolean);
+  return parts[parts.length - 1] || full || "";
+}
+
+function appearChoiceOddLabel(text, shortName) {
+  const s = String(text || "").trim();
+  const name = shortName || "—";
+  // 한글에는 \\b가 안 먹으므로 접두만 본다 (예 = 두번째, 아니오 = 첫번째)
+  if (/^(예|はい|Yes|효과사용:예)/i.test(s)) {
+    const label = t("game.replayAiAction.appearSecondEffect", { name });
+    if (!label.startsWith("game.replayAiAction.")) return label;
+  }
+  if (/^(아니오|いいえ|No|효과사용:아니오)/i.test(s)) {
+    const label = t("game.replayAiAction.appearFirstEffect", { name });
+    if (!label.startsWith("game.replayAiAction.")) return label;
+  }
+  return replayOddsLabel(s);
+}
+
+function paintReplayOdds(rec, nicks, frames = null, at = 0, evals = null) {
+  const panel = document.getElementById("replay-ai-odds");
+  const nickEl = document.getElementById("replay-ai-odds-nick");
+  const head = document.getElementById("replay-ai-odds-head");
+  const body = document.getElementById("replay-ai-odds-list");
+  if (!panel || !head || !body) return;
+  bindReplayAiOddsDrag(panel);
+  clearReplayAiOddsBadges();
+  if (replayAiOddsPos) {
+    panel.style.left = `${replayAiOddsPos.left}px`;
+    panel.style.top = `${replayAiOddsPos.top}px`;
+    panel.style.bottom = "auto";
+  }
+  if (!rec) {
+    replayAiOddsLastRec = null;
+    if (nickEl) nickEl.textContent = "";
+    head.textContent = "";
+    panel.hidden = true;
+    const showBtn = document.getElementById("replay-ai-odds-show");
+    if (showBtn) showBtn.hidden = true;
+    return;
+  }
+  replayAiOddsLastRec = rec;
+  const nick = (nicks && nicks[rec.p]) || `P${rec.p}`;
+  const appearChoice = isAppearChoiceYesNoRec(rec);
+  const totteokiExtra = isTotteokiExtraYesNoRec(rec);
+  const appearFull = appearChoice ? appearNameFromFrames(frames, at) : "";
+  const appearShort = appearShortName(appearFull);
+  const ak = actionKeyFromRec(rec);
+  let action;
+  if (appearChoice) {
+    action = t("game.replayAiAction.appearChoice", { name: appearFull || "—" });
+    if (action.startsWith("game.replayAiAction.")) action = `${appearFull || "—"} 등장`;
+  } else if (totteokiExtra) {
+    action = t("game.replayAiAction.totteokiExtra");
+    if (action.startsWith("game.replayAiAction.")) action = "돗테오키 추가 사용";
+  } else {
+    const isTargetPick = rec.src === "support" || rec.src === "totte" || rec.src === "appear"
+      || (ak === "card" && /^카드선택/.test(String(rec.o?.[rec.c] ?? rec.o?.[0] ?? "")));
+    if (isTargetPick) {
+      const caster = casterNameForTargetRec(rec, frames, at, evals) || "—";
+      action = t("game.replayAiAction.target", { name: caster });
+      if (action.startsWith("game.replayAiAction.")) action = `${caster} 대상 선택`;
+    } else {
+      const key = rec.src === "atk" || (ak === "attack" && /^카드선택/.test(String(rec.o?.[rec.c] ?? "")))
+        ? "attackTarget"
+        : rec.src === "fallen" ? "villageStone"
+          : rec.src === "handLimit" ? "village"
+            : ak;
+      action = t(`game.replayAiAction.${key}`);
+      if (action.startsWith("game.replayAiAction.")) action = t("game.replayAiAction.other");
+    }
+  }
+  if (rec.si != null && rec.sn != null && rec.sn > 1) {
+    action = `${action}(${rec.si}/${rec.sn})`;
+  }
+  if (nickEl) nickEl.textContent = nick;
+  head.textContent = action;
+  body.replaceChildren();
+  const rows = aggregateReplayOdds(rec);
+  const keepZero = appearChoice || totteokiExtra;
+  for (const g of rows) {
+    const tone = replayOddsRowClass(g, rows);
+    // 등장 선택·돗테오키 추가는 0% 쪽도 같이 보여 준다
+    if (g.pct < 1 && !g.chosen && tone !== "is-best" && !keepZero) continue;
+    const row = el("div", "replay-ai-odd");
+    if (tone) row.classList.add(tone);
+    const labelText = appearChoice
+      ? appearChoiceOddLabel(g.label, appearShort)
+      : totteokiExtra
+        ? simpleYesNoLabel(g.label)
+        : ak === "attack"
+          ? attackChoiceOddLabel(g.label)
+          : replayOddsLabel(g.label);
+    const label = el("span", "replay-ai-odd-label", labelText);
+    if (g.chosen) label.classList.add("is-pick");
+    row.append(el("span", "replay-ai-odd-pct", `${g.pct}%`), label);
+    body.append(row);
+  }
+  const showBtn = document.getElementById("replay-ai-odds-show");
+  const visible = body.childElementCount > 0;
+  panel.hidden = !visible || replayAiOddsHidden;
+  if (showBtn) {
+    showBtn.hidden = !visible || !replayAiOddsHidden;
+    if (!showBtn.hidden) placeReplayAiOddsShow(showBtn);
+  }
+  if (visible && !replayAiOddsHidden) paintReplayOddsBadges(rec);
+}
+
 // ---- a saved game shown again (game.html?replay=<id>) -----------------------------------
 const STEP_MS = 500;                       // an action at 1x
 const SPEED_MIN = 0.25;   // the speed bar: 0.25x to 3x by 0.25 (game.html #replay-speed)
@@ -5409,6 +6184,9 @@ const SPEED_MAX = 3;
 
 async function viewReplay(id) {
   replaying = true;
+  replayAiOddsPos = null;
+  replayAiOddsHidden = false;
+  replayAiOddsLastRec = null;
   document.body.classList.add("replaying");
   document.body.classList.remove("replay-hidden");
   const hideBtn = document.getElementById("replay-hide");
@@ -5429,6 +6207,16 @@ async function viewReplay(id) {
   });
   const replay = await getReplay(id).catch(() => null);
   if (!replay) return toast(t("replay.missing"));
+  expandMultiPickEvalFrames(replay);
+  annotateMultiPickSteps(replay);
+  me = Number(replay.viewerSeat) === 1 ? 1 : 0;
+  if (Array.isArray(replay.nicks) && replay.nicks.length >= 2) {
+    names = [String(replay.nicks[0] || ""), String(replay.nicks[1] || "")];
+  } else if (Array.isArray(replay.names) && replay.names.length >= 2) {
+    names = me === 0
+      ? [String(replay.names[0] || ""), String(replay.names[1] || "")]
+      : [String(replay.names[1] || ""), String(replay.names[0] || "")];
+  }
   const { states, lines } = unpack(replay);
   const all = lines.flat();
   const upTo = [];   // the log's lines shown at each frame
@@ -5482,15 +6270,24 @@ async function viewReplay(id) {
       if (thrust || !thrusts) thrustFx(speed);
       if (aim) requestAnimationFrame(() => attackFx(aim, { speed }));
     }
-    if (at < states.length - 1) playBgm("duel");
-    else if (sound && ending) playBgm(ending);
-    draw(shownState(states[at]), { fx: sound, speed, ahead: states[at + 1] || null });
+    const board = shownState(states[at]);
+    draw(board, { fx: sound, speed, ahead: states[at + 1] || null });
+    // 승패 BGM은 마지막 프레임만; 그 외(되감기 포함)는 진실/일반 배틀 BGM 강제 동기화
+    if (at >= states.length - 1 && sound && ending) playBgm(ending);
+    else syncTruthBgm(board, { ignoreEnd: true });
     const want = upTo[at];
     while (list.childElementCount > want) list.lastElementChild.remove();
     while (list.childElementCount < want) list.append(el("li", "", all[list.childElementCount]));
     list.scrollTop = list.scrollHeight;
     slider.value = String(at);
     where.textContent = t("game.replayWhere", { at: at + 1, total: states.length, turn: states[at].turn });
+    paintReplayOdds(
+      latestReplayOdds(replay.evals, at),
+      replay.nicks || replay.names,
+      replay.frames,
+      at,
+      replay.evals,
+    );
     saveProgress();
   };
   const buttons = {

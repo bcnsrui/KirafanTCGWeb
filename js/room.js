@@ -1,10 +1,10 @@
 import { toast } from "./ui.js";
 import { loadSounds, playBgm } from "./sound.js";
 import { aiRecipeLabel, classCounts, deckProblems, loadAiDecks, loadCards, readLibraryAsync } from "./decks.js";
-import { deleteRoom, fetchRooms, nickTakenInLobby, upsertRoom } from "./lobby-rooms.js";
+import { deleteRoom, fetchRooms, nickTakenInLobby, upsertRoom } from "./lobby-rooms.js?v=hostSpectate1";
 import { fetchPvpDuel } from "./pvp.js?v=awayNick1";
 import { saveMatch } from "./match-store.js";
-import { applyI18n, t } from "./ui-i18n.js?v=i18n56";
+import { applyI18n, t } from "./ui-i18n.js?v=roomName1";
 import { mediaUrl } from "./local-assets.js";
 import { createDraftState } from "./draft-state.js";
 
@@ -70,20 +70,8 @@ let applyingRemote = false;
 let leavingRoom = false;
 let enteringDuel = false;
 
-function roomNameInput() {
-  return document.getElementById("room-name");
-}
-
 function lobbyStatus() {
   return gameStarted ? STATUS_PLAYING : STATUS_WAITING;
-}
-
-function spectatePolicySelect() {
-  return document.getElementById("spectate-policy");
-}
-
-function roomModeSelect() {
-  return document.getElementById("room-mode");
 }
 
 function normalizeRoomMode(mode) {
@@ -91,22 +79,9 @@ function normalizeRoomMode(mode) {
 }
 
 function syncRoomHeaderControls() {
-  const input = roomNameInput();
-  const saveBtn = document.getElementById("save-room-name");
-  const policy = spectatePolicySelect();
-  const mode = roomModeSelect();
-  input.value = roomName;
-  input.disabled = !isHost();
-  saveBtn.disabled = !isHost();
-  saveBtn.title = isHost() ? "" : t("room.hostOnlyRename");
-  if (mode) {
-    mode.value = roomMode;
-    mode.disabled = !isHost() || gameStarted;
-    mode.title = !isHost() ? t("room.hostOnlyMode") : (gameStarted ? t("room.modeLocked") : "");
-  }
-  policy.value = spectateAllowed ? "allow" : "deny";
-  policy.disabled = !isHost();
-  policy.title = isHost() ? "" : t("room.hostOnlySpectate");
+  document.getElementById("room-name").textContent = roomName;
+  document.getElementById("room-mode").textContent = t(roomMode === "draft" ? "room.mode.draft" : "room.mode.standard");
+  document.getElementById("spectate-policy").textContent = t(spectateAllowed ? "room.allow" : "room.deny");
   syncSpectateButton();
 }
 
@@ -346,50 +321,6 @@ async function loadRoomSettingsFromLobby() {
   if (spectating) toast(t("room.nowSpectating"));
   current = buildLobbyPayload(lobbyStatus());
   lobbyRoomsCache = await upsertRoom(current);
-}
-
-function saveRoomName() {
-  if (!isHost()) {
-    toast(t("room.hostOnlyRename"));
-    return;
-  }
-  const next = (roomNameInput().value.trim() || DEFAULT_ROOM_NAME).slice(0, ROOM_NAME_MAX);
-  roomName = next;
-  roomNameInput().value = next;
-  sessionStorage.setItem(ROOM_NAME_STORE, next);
-  syncLobbyRoom();
-  toast(t("room.roomNameSaved"));
-}
-
-function setSpectatePolicy(allowed) {
-  if (!isHost()) {
-    toast(t("room.hostOnlySpectate"));
-    syncRoomHeaderControls();
-    return;
-  }
-  spectateAllowed = allowed;
-  syncLobbyRoom();
-  syncRoomHeaderControls();
-  toast(allowed ? t("room.spectateAllowed") : t("room.spectateDenied"));
-}
-
-function setRoomMode(mode) {
-  if (!isHost()) {
-    toast(t("room.hostOnlyMode"));
-    syncRoomHeaderControls();
-    return;
-  }
-  if (gameStarted) {
-    toast(t("room.modeLocked"));
-    syncRoomHeaderControls();
-    return;
-  }
-  roomMode = normalizeRoomMode(mode);
-  renderDeck();
-  syncReadyButton();
-  syncLobbyRoom();
-  syncRoomHeaderControls();
-  toast(t("room.modeSaved", { mode: t(`room.mode.${roomMode}`) }));
 }
 
 function option(value, text) {
@@ -1212,7 +1143,7 @@ async function pollRoom() {
     if (tryEnterPlayingMatch(remote)) return;
     // 방장만 좌석이 비면 다시 앉음. 게스트는 강퇴/퇴장 후 자동 재입장하지 않음.
     let reseated = false;
-    if (isHost() && !spectating && seats[1] !== me && seats[2] !== me) {
+    if (isHost() && !spectating && !spectators.includes(me) && seats[1] !== me && seats[2] !== me) {
       seats[1] = me;
       reseated = true;
     }
@@ -1303,17 +1234,6 @@ document.getElementById("leave").addEventListener("click", () => {
   }
 });
 
-document.getElementById("save-room-name").addEventListener("click", saveRoomName);
-roomNameInput().addEventListener("keydown", (e) => {
-  if (e.key === "Enter") saveRoomName();
-});
-roomModeSelect()?.addEventListener("change", () => {
-  setRoomMode(roomModeSelect().value);
-});
-spectatePolicySelect().addEventListener("change", () => {
-  setSpectatePolicy(spectatePolicySelect().value === "allow");
-});
-
 document.getElementById("ready").addEventListener("click", toggleReady);
 document.getElementById("start").addEventListener("click", () => {
   startDuel().catch((err) => {
@@ -1358,4 +1278,4 @@ loadRoomSettingsFromLobby()
   });
 applyI18n();
 fillDecks();
-loadSounds().then(() => playBgm("deck"));
+loadSounds().then(() => playBgm("menu"));

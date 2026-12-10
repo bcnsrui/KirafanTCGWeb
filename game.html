@@ -9,7 +9,7 @@
   <title data-i18n="app.title">대전 - 키라라 판타지아 카드게임</title>
   <link rel="stylesheet" href="css/style.css?v=side380">
   <link rel="stylesheet" href="css/deck.css?v=sideFixed1">
-  <link rel="stylesheet" href="css/game.css?v=handSupport2">
+  <link rel="stylesheet" href="css/game.css?v=oddsHeadStack1">
 </head>
 <body class="window-theme window-theme-fill">
   <div id="duel-background" aria-hidden="true"></div>
@@ -86,14 +86,16 @@
             <b id="replay-speed-value">1.00x</b>
           </label>
         </div>
-        <div class="replay-buttons">
+        <div class="replay-buttons replay-step">
           <button class="size-button" id="replay-first" data-i18n-title="game.replayFirst" title="처음으로">⏮</button>
           <button class="size-button" id="replay-prev" data-i18n-title="game.replayPrev" title="한 행동 뒤로 (←)">⏴</button>
+          <button class="size-button" id="replay-next" data-i18n-title="game.replayNext" title="한 행동 앞으로 (→)">⏵</button>
+          <button class="size-button" id="replay-last" data-i18n-title="game.replayLast" title="끝으로">⏭</button>
+        </div>
+        <div class="replay-buttons replay-transport">
           <button class="size-button" id="replay-reverse" data-i18n="game.replayReverse" data-i18n-title="game.replayReverse" title="역재생">◀ 역재생</button>
           <button class="size-button" id="replay-pause" data-i18n="game.replayPause" data-i18n-title="game.replayPause" title="정지 (스페이스)">⏸ 정지</button>
           <button class="size-button" id="replay-play" data-i18n="game.replayPlay" data-i18n-title="game.replayPlay" title="재생 (스페이스)">▶ 재생</button>
-          <button class="size-button" id="replay-next" data-i18n-title="game.replayNext" title="한 행동 앞으로 (→)">⏵</button>
-          <button class="size-button" id="replay-last" data-i18n-title="game.replayLast" title="끝으로">⏭</button>
         </div>
       </div>
       <button type="button" class="replay-show size-button" id="replay-show" hidden data-i18n="game.replayShow" data-i18n-title="game.replayShow" title="리플레이 창 표시">리플레이 표시</button>
@@ -153,6 +155,16 @@
       <!-- what a clicked card can do now -->
       <div class="card-menu" id="card-menu" hidden></div>
 
+      <div class="replay-ai-odds" id="replay-ai-odds" hidden>
+        <div class="replay-ai-odds-top">
+          <div class="replay-ai-odds-nick" id="replay-ai-odds-nick"></div>
+          <button type="button" class="replay-ai-odds-hide" id="replay-ai-odds-hide" data-i18n="game.replayAiOddsHide">숨기기</button>
+          <div class="replay-ai-odds-head" id="replay-ai-odds-head"></div>
+        </div>
+        <div class="replay-ai-odds-list" id="replay-ai-odds-list"></div>
+      </div>
+      <button type="button" class="replay-ai-odds-show" id="replay-ai-odds-show" hidden data-i18n="game.replayAiOddsShow">AI 확률 표시</button>
+
       <!-- picking cards that are on the board or in the hand: they are clicked where they are -->
       <div class="select-bar panel" id="select-bar" hidden>
         <span class="select-title" id="select-title"></span>
@@ -176,7 +188,7 @@
   <!-- a creamate on its way from a hand to its place (playFlights) -->
   <div class="fly" id="fly" aria-hidden="true"></div>
 
-  <script type="module" src="js/game.js?v=handSupport17"></script>
+  <script type="module" src="js/game.js?v=truthBgm1"></script>
   <script type="module" src="js/presence.js?v=1"></script>
 </body>
 </html>

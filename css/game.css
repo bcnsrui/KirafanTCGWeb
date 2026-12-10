@@ -2443,6 +2443,189 @@ button.pile:hover {
   font-size: 13px;
 }
 
+.replay-ai-odds {
+  position: absolute;
+  left: 0.2%;
+  bottom: 6%;
+  z-index: 40;
+  width: calc((var(--card-w) * 2.1 + 40px) * 1.2);
+  max-width: 45.6%;
+  max-height: min(78%, 720px);
+  overflow: auto;
+  padding: 12px 15px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(40, 24, 12, 0.45);
+  background: rgba(255, 252, 245, 0.94);
+  box-shadow: 0 8px 22px rgba(20, 10, 0, 0.3);
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  color: #1a100c;
+  font-size: 18px;
+  line-height: 1.35;
+  box-sizing: border-box;
+}
+
+.replay-ai-odds.is-dragging {
+  cursor: grabbing;
+  box-shadow: 0 12px 28px rgba(20, 10, 0, 0.4);
+}
+
+.replay-ai-odds[hidden] { display: none !important; }
+
+.replay-ai-odds-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "nick hide"
+    "action action";
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: start;
+  margin-bottom: 8px;
+}
+
+.replay-ai-odds-nick {
+  grid-area: nick;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.replay-ai-odds-hide {
+  grid-area: hide;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  line-height: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  justify-self: end;
+}
+
+.replay-ai-odds-head {
+  grid-area: action;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.replay-ai-odds-show {
+  position: absolute;
+  left: 0.2%;
+  bottom: 6%;
+  z-index: 40;
+  padding: 8px 12px;
+  border: 1.5px solid rgba(40, 24, 12, 0.45);
+  border-radius: 8px;
+  background: rgba(255, 252, 245, 0.94);
+  box-shadow: 0 6px 16px rgba(20, 10, 0, 0.28);
+  color: #1a100c;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.replay-ai-odds-show[hidden] { display: none !important; }
+
+.replay-ai-odds-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.card-face .ai-prob-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  z-index: 5;
+  min-width: 3.1em;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(20, 10, 0, 0.55);
+  background: rgba(255, 255, 255, 0.92);
+  color: #1a100c;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.card-face .ai-prob-badge.is-chosen,
+.card-face .ai-prob-badge.is-best {
+  border-color: #2a7a3a;
+  background: #d6f5dc;
+}
+
+.card-face .ai-prob-badge.is-alt {
+  border-color: #c47a2a;
+  background: #ffe0c2;
+}
+
+.card-face .ai-prob-badge.is-upset {
+  border-color: #c45c5c;
+  background: #f8d4d4;
+}
+
+.replay-ai-odd {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(40, 24, 12, 0.2);
+  background: rgba(255, 255, 255, 0.7);
+  box-sizing: border-box;
+}
+
+.replay-ai-odd.is-chosen,
+.replay-ai-odd.is-best {
+  border-color: #2a7a3a;
+  background: rgba(210, 245, 215, 0.9);
+}
+
+.replay-ai-odd.is-alt {
+  border-color: #c47a2a;
+  background: rgba(255, 224, 194, 0.95);
+}
+
+.replay-ai-odd.is-upset {
+  border-color: #c45c5c;
+  background: rgba(248, 212, 212, 0.95);
+}
+
+.replay-ai-odd-pct {
+  flex: none;
+  min-width: 4.2em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-ai-odd-label {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.replay-ai-odd-label.is-pick {
+  font-weight: 700;
+}
+
 body.replaying .replay-panel {
   display: flex;
 }
@@ -2546,12 +2729,12 @@ body.replaying #chat-input {
 
 .replay-buttons {
   display: flex;
-  flex-wrap: wrap;
   gap: 4px;
 }
 
 .replay-buttons .size-button {
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .replay-panel .size-button.on {

@@ -7,7 +7,7 @@ import {
   setupTextSize,
   writeCardInfo,
 } from "./decks.js?v=handOrder2";
-import { deleteRoom, fetchRooms, upsertRoom } from "./lobby-rooms.js";
+import { deleteRoom, fetchRooms, upsertRoom } from "./lobby-rooms.js?v=hostSpectate1";
 import { applyI18n, t } from "./ui-i18n.js?v=i18n58";
 import { loadJson, mediaUrl } from "./local-assets.js";
 import { setupSideSettings } from "./side-settings.js";
@@ -1926,7 +1926,7 @@ async function boot() {
     }, 1200);
   }
 
-  loadSounds().then(() => playBgm("deck"));
+  loadSounds().then(() => playBgm("arena"));
 }
 
 boot().catch((err) => {

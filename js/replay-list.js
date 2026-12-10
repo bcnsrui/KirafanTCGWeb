@@ -1,9 +1,10 @@
 import { toast } from "./ui.js";
 import { deleteReplay, isReplay, listReplays, saveReplay } from "./replays.js";
 import { loadSounds, playBgm } from "./sound.js";
-import { applyI18n, t } from "./ui-i18n.js?v=i18n20";
+import { applyI18n, t } from "./ui-i18n.js?v=analyseI18n4";
 import { loadCards, readLibraryAsync, saveLibraryAsync } from "./decks.js";
 import { currentNick } from "./match-store.js";
+import { downloadAnalysisText, formatAnalysis } from "./ai/replay-analyse.js?v=analyseI18n4";
 
 function el(tag, className, text) {
   const e = document.createElement(tag);
@@ -138,6 +139,22 @@ function deckSaveNick(replay, side, pack) {
   return t("game.opp");
 }
 
+async function onAiAnalyse(replay) {
+  if (!Array.isArray(replay.evals) || !replay.evals.length) {
+    toast(t("replay.aiAnalyseMissing"));
+    return;
+  }
+  toast(t("replay.aiAnalyseBusy"));
+  try {
+    const text = await formatAnalysis(replay);
+    downloadAnalysisText(text, replay);
+    toast(t("replay.aiAnalyseDone"));
+  } catch (err) {
+    console.error(err);
+    toast(err?.message || t("replay.aiAnalyseFail"));
+  }
+}
+
 async function saveDeckFromReplay(replay, side) {
   const pack = replay.decks?.[side];
   if (!pack || (!pack.summoner && !(pack.main && pack.main.length))) {
@@ -206,6 +223,7 @@ async function showList() {
       button(t("replay.view"), () => (location.href = `game.html?replay=${r.id}`), true),
       button(t("replay.saveFile"), () => download(r)),
       button(t("replay.saveDeck"), () => void onSaveDeck(r)),
+      button(t("replay.aiAnalyse"), () => void onAiAnalyse(r)),
       button(t("replay.delete"), async () => {
         await deleteReplay(r.id);
         showList();
@@ -235,4 +253,4 @@ document.getElementById("import").addEventListener("change", async (e) => {
 });
 
 showList();
-loadSounds().then(() => playBgm("deck"));
+loadSounds().then(() => playBgm("menu"));

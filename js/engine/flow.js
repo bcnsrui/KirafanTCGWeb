@@ -36,6 +36,12 @@ Object.assign(Duel.prototype, {
     return !!this.controllers[p]?.human;
   },
 
+  /** 메인 페이즈에는 카운터 타이밍을 열지 않는다. */
+  isMainPhase() {
+    const C = this.C;
+    return this.phase === C.PHASE_MAIN1 || this.phase === C.PHASE_MAIN2;
+  },
+
   aiSeats() {
     return [0, 1].filter((p) => !this.isHuman(p));
   },
@@ -319,8 +325,9 @@ Object.assign(Duel.prototype, {
 
   /** the other players' answers to the chain: alternate until both pass. A player does not chain onto its own
    *  link (Kirafan: two supports in a row resolve one after the other - continueSupports - not in reverse).
-   *  Humans: only onto an opponent's 돗테오키 (MZONE). AI: also onto supports / in-battle free responds (as trained). */
+   *  Counter timing belongs only to the non-turn player, onto an opponent's 돗테오키 or 서포트 크리에메이트. */
   async respond() {
+    if (this.isMainPhase()) return;
     let p = 1 - this.lastActivator;
     let passes = 0;
     let answered = false;
@@ -328,14 +335,20 @@ Object.assign(Duel.prototype, {
       const C = this.C;
       const top = this.chain[this.chain.length - 1];
       const inBattle = this.phase >= C.PHASE_BATTLE_START && this.phase <= C.PHASE_BATTLE;
+      const totte = !!(top && top.location === C.LOCATION_MZONE);
+      const support = this.isSupportLink(top);
+      const theirs = !!(top && top.player !== p);
       let opts, always;
-      if (this.isHuman(p)) {
-        const mayRespond = top && top.player !== p && top.location === C.LOCATION_MZONE;
+      if (p === this.turnPlayer) {
+        opts = [];
+        always = false;
+      } else if (this.isHuman(p)) {
+        const mayRespond = theirs && (totte || support);
         opts = mayRespond ? this.activateOptions(p, "chain") : [];
-        always = mayRespond && p !== this.turnPlayer;
+        always = mayRespond;
       } else {
-        opts = top && top.player === p ? [] : this.activateOptions(p, "chain");
-        always = top && top.player !== p && p !== this.turnPlayer && (inBattle || top.location === C.LOCATION_MZONE);
+        opts = theirs ? this.activateOptions(p, "chain") : [];
+        always = theirs && (inBattle || totte || support);
       }
       if (!opts.length && !always) {
         passes++;
@@ -393,6 +406,14 @@ Object.assign(Duel.prototype, {
 
   isSupportFromHand(o) {
     return o.card && o.card.location === this.C.LOCATION_HAND && !(o.card.data.race & 7) && !o.noop;
+  },
+
+  /** a chain link that is a support creamate (from the hand or the support zone), not a battle creamate or the summoner */
+  isSupportLink(top) {
+    const card = top?.card;
+    if (!card || card.isType?.(this.C.TYPE_EXTRA)) return false;
+    if (card.data?.race & 7) return false;
+    return top.location === this.C.LOCATION_HAND || top.location === this.C.LOCATION_SZONE;
   },
 
   /** after the other player's (not the turn player's) support resolved: "이어서 서포트 크리에메이트를
@@ -539,9 +560,12 @@ Object.assign(Duel.prototype, {
    *  come at the battle's start and as it ends). Returns whether a chain was started. */
   async openWindow({ first = this.turnPlayer, skipHumanTurnPlayer = false, players = null, reason = "", declined = null,
     alwaysAsk = [] } = {}) {
+    if (this.isMainPhase()) return false;
     const C = this.C;
     const battleStep = [C.PHASE_BATTLE_STEP, C.PHASE_DAMAGE, C.PHASE_DAMAGE_CAL].includes(this.phase);
-    const allowed = players || (battleStep ? [this.turnPlayer] : [0, 1]);
+    const nonTurn = 1 - this.turnPlayer;
+    const requested = players || (battleStep ? [this.turnPlayer] : [0, 1]);
+    const allowed = requested.filter((seat) => seat === nonTurn);
     // (a person whose main / battle phase menu comes next acts there: not asked here as well)
     if (battleStep || this.phase === C.PHASE_MAIN1) skipHumanTurnPlayer = true;
     let any = false;

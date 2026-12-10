@@ -48,21 +48,16 @@
   color: #2a1a12;
 }
 
-.room-name-edit .field {
-  flex: 1 1 160px;
-  min-width: 120px;
-  max-width: 320px;
-  height: 34px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 34px;
+.room-name-label::after,
+.room-mode > span:first-child::after,
+.room-spectate-policy > span:first-child::after {
+  content: " :";
 }
 
-.room-name-edit .menu-button {
-  flex: none;
-  height: 34px;
-  min-width: 64px;
-  font-size: 13px;
+.room-fixed-value {
+  font-size: 20px;
+  font-weight: 400;
+  min-width: 0;
 }
 
 .room-mode,
@@ -72,36 +67,14 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: #3d2a20;
+  font-size: 20px;
+  font-weight: 700;
+  color: #2a1a12;
   line-height: 1;
-}
-
-.room-mode .field,
-.room-spectate-policy .field {
-  width: auto;
-  min-width: 96px;
-  height: 34px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 34px;
-}
-
-.room-mode .field {
-  min-width: 132px;
 }
 
 .room-spectate-policy {
   margin-left: auto;
-}
-
-.room-banlist {
-  flex: none;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1;
-  color: #3d2a20;
 }
 
 .room-top {

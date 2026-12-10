@@ -9,33 +9,25 @@
   <title>방 - 키라라 판타지아 카드게임</title>
   <link rel="stylesheet" href="css/style.css?v=w7">
   <link rel="stylesheet" href="css/deck.css?v=23">
-  <link rel="stylesheet" href="css/room.css?v=arena1">
+  <link rel="stylesheet" href="css/room.css?v=valueThin1">
 </head>
 <body class="window-theme window-theme-fill">
   <div id="background" aria-hidden="true"></div>
 
   <section class="room-page panel">
     <header class="bar room-bar">
-      <label class="room-name-edit">
-        <span class="room-name-label" data-i18n="room.nameLabel">방 이름:</span>
-        <input class="field" id="room-name" type="text" maxlength="20" value="키라판의 방" autocomplete="off">
-        <button class="menu-button small" type="button" id="save-room-name" data-i18n="common.save">저장</button>
-      </label>
-      <label class="room-mode">
+      <span class="room-name-edit">
+        <span class="room-name-label" data-i18n="room.nameLabel">방 이름</span>
+        <span class="room-fixed-value" id="room-name">키라판의 방</span>
+      </span>
+      <span class="room-mode">
         <span data-i18n="room.modeLabel">게임 종류</span>
-        <select class="field" id="room-mode">
-          <option value="standard" data-i18n="room.mode.standard">자유 덱 대전</option>
-          <option value="draft" data-i18n="room.mode.draft">아레나</option>
-        </select>
-      </label>
-      <label class="room-spectate-policy">
+        <span class="room-fixed-value" id="room-mode">자유 덱 대전</span>
+      </span>
+      <span class="room-spectate-policy">
         <span data-i18n="room.spectate">관전</span>
-        <select class="field" id="spectate-policy">
-          <option value="allow" data-i18n="room.allow">허용</option>
-          <option value="deny" data-i18n="room.deny">비허용</option>
-        </select>
-      </label>
-      <span class="room-banlist" data-i18n="room.banNone">금지/제한: 없음</span>
+        <span class="room-fixed-value" id="spectate-policy">허용</span>
+      </span>
     </header>
 
     <div class="room-top">
@@ -113,7 +105,7 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="js/room.js?v=arena1"></script>
+  <script type="module" src="js/room.js?v=hostSpectate1"></script>
   <script type="module" src="js/presence.js?v=1"></script>
 </body>
 </html>

@@ -7,17 +7,27 @@ function roomTime(room) {
   return Number(room?.updatedAt) || Number(String(room?.id || "").replace(/\D/g, "")) || 0;
 }
 
-function normalizeSeats(seats, host, summoners) {
+function normalizeSeats(seats, host, summoners, spectators) {
+  const watching = new Set(
+    (Array.isArray(spectators) ? spectators : []).map((n) => String(n || "").trim()).filter(Boolean),
+  );
+  const take = (value) => {
+    const name = String(value || "").trim();
+    if (!name || watching.has(name)) return null;
+    return name;
+  };
   const next = { 1: null, 2: null };
   if (seats && typeof seats === "object") {
-    if (seats[1] || seats["1"]) next[1] = String(seats[1] || seats["1"]);
-    if (seats[2] || seats["2"]) next[2] = String(seats[2] || seats["2"]);
+    next[1] = take(seats[1] || seats["1"]);
+    next[2] = take(seats[2] || seats["2"]);
   }
-  if (!next[1] && host) next[1] = String(host);
-  if (!next[1] && summoners) {
-    const parts = String(summoners).split(",").map((s) => s.trim()).filter(Boolean);
-    if (parts[0]) next[1] = parts[0];
-    if (parts[1]) next[2] = parts[1];
+  if (next[1] && next[1] === next[2]) next[2] = null;
+  const hostName = String(host || "").trim();
+  if (!next[1] && hostName && !watching.has(hostName)) next[1] = hostName;
+  if ((!next[1] || !next[2]) && summoners) {
+    const parts = String(summoners).split(",").map((s) => s.trim()).filter((s) => s && !watching.has(s));
+    if (!next[1] && parts[0]) next[1] = parts[0];
+    if (!next[2] && parts[1] && parts[1] !== next[1]) next[2] = parts[1];
   }
   return next;
 }
@@ -71,7 +81,7 @@ export function normalizeRooms(list) {
     if (!room || !room.id) continue;
     const status = room.status === "게임중" ? "게임중" : "대기중";
     const host = room.host || String(room.summoners || "").split(",")[0].trim() || "";
-    const seats = normalizeSeats(room.seats, host, room.summoners);
+    const seats = normalizeSeats(room.seats, host, room.summoners, room.spectators);
     const humans = [seats[1], seats[2]].filter(Boolean);
     const mode = String(room.mode || "").toLowerCase() === "draft" ? "draft" : "standard";
     const next = {

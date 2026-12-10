@@ -9,7 +9,7 @@
   <title data-i18n="server.title">서버 대전 - 키라라 판타지아 카드게임</title>
   <link rel="stylesheet" href="css/style.css?v=w7">
   <link rel="stylesheet" href="css/deck.css?v=23">
-  <link rel="stylesheet" href="css/server.css?v=5">
+  <link rel="stylesheet" href="css/server.css?v=labelColon1">
 </head>
 <body class="window-theme window-theme-fill">
   <div id="background" aria-hidden="true"></div>
@@ -17,26 +17,43 @@
   <section class="server-page panel">
     <header class="bar">
       <span data-i18n="server.title">서버 대전</span>
-      <span id="room-count">0방</span>
+      <span id="room-count">방 갯수 : 0</span>
     </header>
 
     <div class="server-top">
       <div class="server-fields">
         <div class="server-field">
-          <span data-i18n="common.nickname">닉네임</span>
           <div class="server-nick-row">
-            <input class="field wide" id="nickname" type="text" value="키라판플레이어" maxlength="20" autocomplete="off">
-            <button class="menu-button small" type="button" id="save-nick" data-i18n="common.save">저장</button>
+            <div class="server-nick-cluster">
+              <label class="server-create-opt">
+                <span data-i18n="common.nickname">닉네임</span>
+                <input class="field" id="nickname" type="text" value="키라판플레이어" maxlength="20" autocomplete="off">
+              </label>
+              <button class="menu-button small" type="button" id="save-nick" data-i18n="common.save">저장</button>
+            </div>
+            <div class="server-create-group">
+              <label class="server-create-opt">
+                <span data-i18n="room.nameLabel">방 이름</span>
+                <input class="field" id="new-room-name" type="text" maxlength="20" value="키라판의 방" autocomplete="off">
+              </label>
+              <label class="server-create-opt">
+                <span data-i18n="room.modeLabel">게임 종류</span>
+                <select class="field" id="new-room-mode">
+                  <option value="standard" data-i18n="room.mode.standard">자유 덱 대전</option>
+                  <option value="draft" data-i18n="room.mode.draft">아레나</option>
+                </select>
+              </label>
+              <label class="server-create-opt">
+                <span data-i18n="room.spectate">관전</span>
+                <select class="field" id="new-room-spectate">
+                  <option value="allow" data-i18n="room.allow">허용</option>
+                  <option value="deny" data-i18n="room.deny">비허용</option>
+                </select>
+              </label>
+              <button class="menu-button small" type="button" id="create-room" data-i18n="server.create">방 만들기</button>
+            </div>
           </div>
         </div>
-        <div class="server-field">
-          <span data-i18n="server.banlist">금지/제한</span>
-          <span class="server-fixed" id="banlist" data-i18n="common.none">없음</span>
-        </div>
-      </div>
-
-      <div class="server-actions-top">
-        <button class="menu-button small" type="button" id="create-room" data-i18n="server.create">방 만들기</button>
       </div>
     </div>
 
@@ -69,7 +86,7 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="js/server.js?v=arena1"></script>
+  <script type="module" src="js/server.js?v=hostSpectate1"></script>
   <script type="module" src="js/presence.js?v=1"></script>
 </body>
 </html>

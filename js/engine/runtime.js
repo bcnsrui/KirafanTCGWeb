@@ -95,7 +95,8 @@ function Duel.GetMatchingGroup(f, p, s, o, ex, ...) return Group.Filter(Duel._Fi
 function Duel.GetMatchingGroupCount(f, p, s, o, ex, ...) return #Duel.GetMatchingGroup(f, p, s, o, ex, ...) end
 function Duel.IsExistingMatchingCard(f, p, s, o, n, ex, ...) return #Duel.GetMatchingGroup(f, p, s, o, ex, ...) >= n end
 function Duel.SelectMatchingCard(tp, f, p, s, o, mn, mx, ex, ...)
-  return Duel._Select(tp, Duel.GetMatchingGroup(f, p, s, o, ex, ...), mn, mx, false)
+  -- mn==0: skip/cancel allowed (draw sanctuary 0~1, bonus 「추가로 경직하면」, …)
+  return Duel._Select(tp, Duel.GetMatchingGroup(f, p, s, o, ex, ...), mn, mx, mn == 0)
 end
 function Duel.IsExistingTarget(f, p, s, o, n, ex, ...)
   return #Duel.GetMatchingGroup(f, p, s, o, ex, ...):Filter(Duel._IsTargetable, nil) >= n

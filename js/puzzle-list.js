@@ -75,4 +75,4 @@ async function showList() {
 applyI18n();
 document.getElementById("back").addEventListener("click", () => (location.href = "index.html?v=i18n3"));
 showList();
-loadSounds().then(() => playBgm("deck"));
+loadSounds().then(() => playBgm("menu"));

@@ -545,7 +545,7 @@ async function start() {
   const first = cards.get(deck.summoner) || cards.values().next().value;
   if (first) show(first);
   await loadSounds();
-  playBgm("deck");
+  playBgm("menu");
 }
 
 applyI18n();

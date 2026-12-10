@@ -566,7 +566,7 @@ async function start() {
   if (first) show(first);
   if (!ai.decks.size) toast(t("ai.noAiDecks"));
   await loadSounds();
-  playBgm("deck");
+  playBgm("menu");
 }
 
 applyI18n();

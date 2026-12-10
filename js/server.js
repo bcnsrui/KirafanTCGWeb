@@ -1,14 +1,15 @@
 import { toast } from "./ui.js";
 import { loadSounds, playBgm } from "./sound.js";
-import { fetchRooms, nickTakenInLobby, normalizeRooms, upsertRoom } from "./lobby-rooms.js";
+import { fetchRooms, nickTakenInLobby, normalizeRooms, upsertRoom } from "./lobby-rooms.js?v=hostSpectate1";
 import { beaconPvpAway, fetchPvpDuel } from "./pvp.js?v=awayNick1";
-import { applyI18n, roomStatusLabel, t } from "./ui-i18n.js?v=i18n56";
+import { applyI18n, roomStatusLabel, t } from "./ui-i18n.js?v=roomCount1";
 
 function roomModeLabel(mode) {
   return mode === "draft" ? t("server.mode.draft") : t("server.mode.standard");
 }
 
 const NICK_STORE = "kirafan.server.nick";
+const LOBBY_DRAFT_STORE = "kirafan.server.lobbyDraft";
 const ROOM_ID_STORE = "kirafan.room.id";
 const ROOM_NAME_STORE = "kirafan.room.name";
 const ROOM_GATE_STORE = "kirafan.room.gate"; // `${roomId}:${nick}` after a valid enter/create
@@ -64,15 +65,58 @@ function currentNick() {
   return clampNick(nickInput().value);
 }
 
-function loadNick() {
-  const saved = localStorage.getItem(NICK_STORE);
-  nickInput().value = clampNick(saved || nickInput().value);
+function roomNameInput() {
+  return document.getElementById("new-room-name");
+}
+
+function readLobbyDraft() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LOBBY_DRAFT_STORE) || "");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLobbyDraft() {
+  const nick = currentNick();
+  const name = chosenRoomName();
+  const draft = {
+    nick,
+    name,
+    mode: chosenRoomMode(),
+    spectate: chosenSpectateAllowed() ? "allow" : "deny",
+  };
+  localStorage.setItem(LOBBY_DRAFT_STORE, JSON.stringify(draft));
+  localStorage.setItem(NICK_STORE, nick);
+  sessionStorage.setItem(NICK_STORE, nick);
+  sessionStorage.setItem(ROOM_NAME_STORE, name);
+}
+
+function loadLobbyDraft() {
+  const draft = readLobbyDraft();
+  nickInput().value = clampNick(draft.nick || localStorage.getItem(NICK_STORE) || nickInput().value);
+  const savedName = draft.name || sessionStorage.getItem(ROOM_NAME_STORE) || defaultRoomName();
+  roomNameInput().value = String(savedName).slice(0, 20);
+  document.getElementById("new-room-mode").value = draft.mode === "draft" ? "draft" : "standard";
+  document.getElementById("new-room-spectate").value = draft.spectate === "deny" ? "deny" : "allow";
+}
+
+function chosenRoomName() {
+  return (roomNameInput().value || "").trim().slice(0, 20) || defaultRoomName();
+}
+
+function chosenRoomMode() {
+  return document.getElementById("new-room-mode").value === "draft" ? "draft" : "standard";
+}
+
+function chosenSpectateAllowed() {
+  return document.getElementById("new-room-spectate").value !== "deny";
 }
 
 function saveNick() {
-  const nick = currentNick();
-  nickInput().value = nick;
-  localStorage.setItem(NICK_STORE, nick);
+  nickInput().value = currentNick();
+  saveLobbyDraft();
   toast(t("toast.nickSaved"));
 }
 
@@ -187,6 +231,7 @@ async function enterSelectedRoom() {
 }
 
 async function createRoom() {
+  saveLobbyDraft();
   const nick = persistNick();
   try {
     roomsCache = await fetchRooms();
@@ -196,12 +241,12 @@ async function createRoom() {
     toast(t("server.toast.nickTaken"));
     return;
   }
-  const name = (sessionStorage.getItem(ROOM_NAME_STORE) || defaultRoomName()).slice(0, 20);
+  const name = chosenRoomName();
   const now = Date.now();
   const room = {
     id: `room-${now}`,
     banlist: "없음",
-    mode: "standard",
+    mode: chosenRoomMode(),
     name,
     summoners: nick,
     host: nick,
@@ -211,7 +256,7 @@ async function createRoom() {
     ai: null,
     status: STATUS_WAITING,
     locked: false,
-    spectateAllowed: true,
+    spectateAllowed: chosenSpectateAllowed(),
     updatedAt: now,
   };
   roomsCache = await upsertRoom(room);
@@ -224,8 +269,15 @@ async function createRoom() {
 
 applyI18n();
 document.getElementById("back").addEventListener("click", () => {
+  saveLobbyDraft();
   location.href = "index.html?v=i18n3";
 });
+for (const id of ["nickname", "new-room-name", "new-room-mode", "new-room-spectate"]) {
+  const el = document.getElementById(id);
+  el.addEventListener("change", saveLobbyDraft);
+  el.addEventListener("input", saveLobbyDraft);
+}
+window.addEventListener("pagehide", saveLobbyDraft);
 
 document.getElementById("save-nick").addEventListener("click", saveNick);
 document.getElementById("refresh").addEventListener("click", () => {
@@ -239,9 +291,9 @@ document.getElementById("create-room").addEventListener("click", () => {
 });
 
 finalizeAbandonedDuel();
-loadNick();
+loadLobbyDraft();
 refreshRooms({ quiet: true }).catch(() => {
   roomsCache = [];
   renderRooms();
 });
-loadSounds().then(() => playBgm("deck"));
+loadSounds().then(() => playBgm("menu"));
