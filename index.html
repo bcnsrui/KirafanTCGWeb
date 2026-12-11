@@ -54,22 +54,21 @@
           document.documentElement.classList.add("boot-skip");
         }
 
-        /* 모듈/SW가 죽어도 오버레이에 영구 고정되지 않게 */
+        /* 부트 모듈이 시작되지 않을 때만 안내. 다운로드 중인 오버레이는 닫지 않음. */
         setTimeout(function () {
           try {
+            if (window.__kirafanBootStarted) return;
             var ov = document.getElementById("boot-overlay");
             if (!ov) return;
-            var blocked = !ov.hidden && !ov.classList.contains("hidden")
-              && !document.documentElement.classList.contains("boot-skip");
-            if (!blocked) return;
-            document.documentElement.classList.add("boot-skip");
-            ov.classList.add("hidden");
-            ov.hidden = true;
+            document.documentElement.classList.remove("boot-skip");
+            ov.classList.remove("hidden");
+            ov.hidden = false;
             var menu = document.getElementById("main-menu");
-            if (menu) menu.classList.remove("booting");
-            sessionStorage.setItem("kirafan-boot-session-ok", "1");
+            if (menu) menu.classList.add("booting");
+            var status = document.getElementById("boot-status");
+            if (status) status.textContent = "시작하지 못했습니다. 새로고침 해 주세요.";
           } catch (e) { /* ignore */ }
-        }, 4000);
+        }, 15000);
       } catch (e) { /* ignore */ }
     })();
   </script>
@@ -225,6 +224,6 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="js/main.js?v=bootWaitAll2"></script>
+  <script type="module" src="js/main.js?v=bootWaitAll3"></script>
 </body>
 </html>

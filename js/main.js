@@ -1,6 +1,6 @@
 import { API_BASE, EXE_DOWNLOAD_URL, VERSION } from "./config.js";
 import { toast } from "./ui.js";
-import { runBootSequence } from "./boot.js?v=bootWaitAll2";
+import { runBootSequence } from "./boot.js?v=bootWaitAll3";
 import { isTauri, installFullscreenHotkeys } from "./runtime.js?v=fsHotkey1";
 installFullscreenHotkeys();
 import { loadSounds, playBgm, setVolume, volume } from "./sound.js";
@@ -149,7 +149,8 @@ setupSideLang();
 runBootSequence().then(async (result) => {
   if (result?.status === "design") return;
   // 다운로드 실패/미완료면 오버레이에 머물고 메인 메뉴를 열지 않음
-  if (result?.status === "error") return;
+  if (result?.status === "error" || result?.status === "reload") return;
+  if (result?.status && result.status !== "ok" && result.status !== "offline" && result.status !== "design") return;
   document.getElementById("main-menu").classList.remove("booting");
   // Re-fit after boot overlay/layout settles (first paint used to jump from top-left).
   requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));

@@ -190,6 +190,7 @@ async function ensureExePath() {
  * @returns {Promise<{ status: string, message: string }>}
  */
 export async function runBootSequence() {
+  window.__kirafanBootStarted = true;
   const overlay = $("boot-overlay");
   bindBootLangButtons();
   applyI18n(overlay || document);
