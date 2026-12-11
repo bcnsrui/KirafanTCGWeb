@@ -1039,9 +1039,13 @@ async function startArenaDuel() {
   const hostPack = draft.decks[hostSide];
   const oppPack = draft.decks[oppSideName];
   const playLevel = draft.vsAi ? arenaPlayLevel() : 4;
+  const firstNick = String(draft.first || hostNick || "").trim();
   const matchPayload = {
     pvp: !draft.vsAi,
     vsAi: !!draft.vsAi,
+    arena: true,
+    first: firstNick,
+    hostFirst: firstNick === String(hostNick || "").trim(),
     roomId,
     matchId: draft.matchId || "",
     host: hostNick,
@@ -1065,6 +1069,9 @@ async function startArenaDuel() {
         match: {
           ...(room.match || {}),
           mode: "draft",
+          arena: true,
+          first: matchPayload.first,
+          hostFirst: matchPayload.hostFirst,
           roomId,
           host: hostNick,
           opp: oppNick,

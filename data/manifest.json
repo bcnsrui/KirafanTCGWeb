@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-10T13:58:03Z",
+  "generatedAt": "2026-12-11T13:52:04Z",
   "files": {
     "data/ai/cards.json": {
       "sha256": "8f20be44a3c03e643df1dc2226a84d8fa9deb9262a2f3c22adf4abf451eb919d",
@@ -38,13 +38,13 @@
       "source": "data"
     },
     "data/en/cards.json": {
-      "sha256": "4211ef3b8c1731fe2ed5d6e8d0ea2d83c6ce805a14b340ae1672f42980192da6",
-      "size": 51953,
+      "sha256": "536ec679eaab17cdec3b52a513969428f2ba55ef4b6e66bd5d2051b3bfcfd4a8",
+      "size": 51980,
       "source": "data"
     },
     "data/en/engine.json": {
-      "sha256": "6b553da124d9675ec48a13c239d58dd0cb57d655b50c9344561a820b8b0e1e74",
-      "size": 44997,
+      "sha256": "2ccea30bba737c161041a0026623d71b2c75ea6a7011b26d028feb8a2ff812a2",
+      "size": 45024,
       "source": "data"
     },
     "data/en/puzzle-hints.json": {
@@ -73,28 +73,28 @@
       "source": "data"
     },
     "data/ja/_puzzle_hints_ja.json": {
-      "sha256": "2f4b66e2ed46bb550f70c5e832c63492b29557d82104995b28ed64bbe18b4f07",
-      "size": 61729,
+      "sha256": "d3cf562e7b96b8bcf158bf911aeeb3ed761f9b16bebc86870047c07df5790445",
+      "size": 61747,
       "source": "data"
     },
     "data/ja/cards.json": {
-      "sha256": "6ec6759ff824ad21e28312b69d05d58f286adce79f35df0cca3b518dea017086",
-      "size": 59763,
+      "sha256": "f270be4b2a6667dc043874cbc022ab6360ffd5e58bcefcaad43dca3fa32af9cb",
+      "size": 59798,
       "source": "data"
     },
     "data/ja/engine.json": {
-      "sha256": "f2c612101e86d2c03fdde97696bb897cd4b2396307c6995c473ef9deb180498c",
-      "size": 46621,
+      "sha256": "2914547588f11a10946276d407d88664e846f80c7dbb359ba02b44e6f5ac59c6",
+      "size": 46656,
       "source": "data"
     },
     "data/ja/puzzle-hints.json": {
-      "sha256": "69ba86f3384ff180af76b3b7e03cd04df9248cd12d6911ddf686bedf49f7cd4e",
-      "size": 67171,
+      "sha256": "a031452528e03ade531bbaa740708d465a3d2b282ea2652e350cfd131f68b2a5",
+      "size": 67189,
       "source": "data"
     },
     "data/ja/puzzles.json": {
-      "sha256": "39db20f9ca848c816cd77ff0475d988ea9a00baa94aafa6c51c0dcf172fc7fba",
-      "size": 188132,
+      "sha256": "4d4c52567d81c72f4a9e40a650170152db9622c8b4d687ca5d970a0cffbfef0d",
+      "size": 188150,
       "source": "data"
     },
     "data/native-puzzles.json": {
@@ -3575,8 +3575,8 @@
     },
     "data": {
       "file": "packs/data.zip",
-      "sha256": "c85ecb869f719e42ae67fde2c6f563b4a341f2bf7d6a2ce6d109f4f7c3d29ac8",
-      "size": 4275653,
+      "sha256": "97ddbf7dbba34a796667b3cd5323293552ed2e01b0ad2c1eeb03bec4b5d6f7cf",
+      "size": 4275822,
       "files": 136,
       "source": "packs"
     }

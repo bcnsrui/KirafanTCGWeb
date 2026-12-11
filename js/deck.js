@@ -1,5 +1,5 @@
 import { toast } from "./ui.js";
-import { applyI18n, attrLabel, classLabel, t } from "./ui-i18n.js?v=i18n44";
+import { applyI18n, attrLabel, classLabel, t } from "./ui-i18n.js?v=botNames1";
 import {
   ATTRIBUTE_ICONS, CLASS_ICONS, CLASS_ORDER, FIRST_DECK, LEVELS, OLD_STORE, STORE, aiRecipeLabel, classCounts, classRank, cleanDeck,
   deckFromYdk, deckOrder, deckProblems, deckToYdk, handOrder, loadAiDecks, loadCards, readJson,

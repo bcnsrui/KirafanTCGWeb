@@ -4,7 +4,7 @@ import {
 } from "./decks.js";
 import { loadSounds, playBgm } from "./sound.js";
 import { saveMatch } from "./match-store.js";
-import { applyI18n, t } from "./ui-i18n.js?v=i18n58";
+import { applyI18n, t } from "./ui-i18n.js?v=botNames1";
 import { mediaUrl } from "./local-assets.js";
 import { clearLocalDevCaches } from "./dev-cache.js?v=1";
 import { setupSideSettings } from "./side-settings.js";

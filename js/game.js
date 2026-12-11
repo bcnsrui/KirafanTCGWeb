@@ -24,7 +24,7 @@ import { deleteRoom, fetchRooms } from "./lobby-rooms.js?v=hostSpectate1";
 import { currentNick, loadMatchData, saveMatch } from "./match-store.js";
 import { getLang, puzzlesDataUrl } from "./lang.js";
 import { setupSideLang } from "./side-settings.js?v=langReload1";
-import { applyI18n, t } from "./ui-i18n.js?v=counterPass1";
+import { applyI18n, t } from "./ui-i18n.js?v=botNames1";
 import { loadJson, mediaUrl } from "./local-assets.js?v=4";
 import { bindBoardFit, fitFieldContent } from "./stage-scale.js?v=14";
 import { clearLocalDevCaches } from "./dev-cache.js?v=4";
@@ -783,6 +783,109 @@ function pile(label, value, sections, side) {
   return box;
 }
 
+let playingMatch = null;
+let viewingReplay = null;
+
+function looksLikeBoardName(name) {
+  const s = String(name || "").trim();
+  return !s || / · /.test(s) || /\[AI\]/.test(s) || /^(나|상대|自分|相手|Me|Opponent)\b/i.test(s);
+}
+
+function nicknameFromBoardLabel(name) {
+  const raw = String(name || "").trim();
+  const arena = arenaNickFromLabel(raw) || arenaNickFromLabel(localizeSideName(raw));
+  if (arena) return arena;
+  if (raw && !looksLikeBoardName(raw)) return raw;
+  return "";
+}
+
+function aiVillageNick(bot, fallback) {
+  const raw = String(bot || "").trim();
+  if (raw) return botDisplay(raw) || raw;
+  return nicknameFromBoardLabel(fallback) || String(fallback || "").trim();
+}
+
+function isAiSideLabel(name) {
+  const s = String(name || "");
+  const loc = localizeSideName(s);
+  return /\[AI\]/.test(s) || /\[AI\]/.test(loc);
+}
+
+/** AI 마을 바는 확률표 제목과 같은 이름을 쓴다. */
+function aiOddsVillageTitle(label, seat, replay) {
+  if (replay) return replayOddsTitle(label, seat, replay);
+  const raw = String(label || "").trim();
+  const localized = localizeSideName(raw);
+  const arenaNick = arenaNickFromLabel(raw) || arenaNickFromLabel(localized);
+  if (arenaNick) return arenaNick;
+  return localized || raw;
+}
+
+function villageAiInfo(p, side) {
+  if (viewingReplay) {
+    const replay = viewingReplay;
+    const viewer = Number(replay.viewerSeat) === 1 ? 1 : 0;
+    const seat = side === "me" ? viewer : 1 - viewer;
+    const label = (replay.nicks && replay.nicks[seat]) || replay.names?.[seat] || p?.name || "";
+    const aiSeat = !!replay.vsAi && seat !== viewer;
+    if (aiSeat || isAiSideLabel(label) || isAiSideLabel(p?.name)) return { seat, label, replay };
+    return null;
+  }
+  const label = p?.name || "";
+  const liveAiOpp = !!(playingMatch && side === "op" && !spectateMode && (playingMatch.vsAi || playingMatch.bot));
+  if (isAiSideLabel(label) || liveAiOpp) {
+    return { seat: side === "me" ? me : 1 - me, label, replay: null };
+  }
+  return null;
+}
+
+function opponentPlayerNick(match) {
+  const local = String(match?.localNick || currentNick() || "").trim();
+  if (local && local === match?.host) return String(match?.opp || "").trim();
+  if (local && local === match?.opp) return String(match?.host || "").trim();
+  return String(match?.opp || match?.host || "").trim();
+}
+
+/** 마을 위 검은 바: 닉네임만. */
+function villageBarNick(p, side) {
+  const ai = villageAiInfo(p, side);
+  if (ai) return aiOddsVillageTitle(ai.label, ai.seat, ai.replay) || "";
+  if (viewingReplay) {
+    const replay = viewingReplay;
+    const viewer = Number(replay.viewerSeat) === 1 ? 1 : 0;
+    const seat = side === "me" ? viewer : 1 - viewer;
+    const mine = side === "me";
+    if (mine) {
+      const nick = String(replay.decks?.me?.name || "").trim();
+      if (nick && !looksLikeBoardName(nick)) return nick;
+    } else if (replay.vsAi) {
+      return aiVillageNick(replay.bot, p?.name);
+    } else {
+      const nick = String(replay.decks?.op?.name || "").trim();
+      if (nick && !looksLikeBoardName(nick) && !/^AI\b/i.test(nick)) return nick;
+    }
+    const fromSeat = nicknameFromBoardLabel(replay.nicks?.[seat] || replay.names?.[seat] || p?.name);
+    if (fromSeat) return fromSeat;
+  }
+  if (playingMatch) {
+    if (spectateMode) {
+      if (side === "me") return String(playingMatch.host || "").trim() || nicknameFromBoardLabel(p?.name);
+      if (playingMatch.vsAi || playingMatch.bot) return aiVillageNick(playingMatch.bot || playingMatch.opp, p?.name);
+      return String(playingMatch.opp || "").trim() || nicknameFromBoardLabel(p?.name);
+    }
+    if (side === "me") {
+      const nick = String(playingMatch.localNick || currentNick() || playingMatch.host || "").trim();
+      if (nick) return nick;
+    } else if (playingMatch.vsAi || playingMatch.bot) {
+      return aiVillageNick(playingMatch.bot || playingMatch.opp, p?.name);
+    } else {
+      const nick = opponentPlayerNick(playingMatch);
+      if (nick) return nick;
+    }
+  }
+  return nicknameFromBoardLabel(p?.name) || localizeSideName(p?.name) || "";
+}
+
 function piles(p, side) {
   const box = el("div", "piles");
   const owner = side === "op" ? t("game.opp") : t("game.me");
@@ -818,7 +921,7 @@ function piles(p, side) {
   const village = el("div", "village-pile clickable");
   village.dataset.pile = "마을";
   village.title = t("game.viewPile", { who: owner, pile: t("game.village") });
-  const nick = localizeSideName(p.name) || owner;
+  const nick = villageBarNick(p, side) || owner;
   const villageMark = el("div", "pile-art-mark village-mark");
   villageMark.append(
     el("div", "village-mark-nick", nick),
@@ -3988,6 +4091,37 @@ function setupPhaseButtons() {
 
 // ---- the duel ---------------------------------------------------------------------
 /** 로비 match 페이로드에서 이 닉네임의 대전 정보를 만듭니다. */
+function arenaDeckName(name) {
+  const s = String(name || "");
+  return /의 아레나 덱$/.test(s) || /'s Arena Deck$/i.test(s) || /のアリーナデッキ$/.test(s);
+}
+
+function isArenaMatch(match) {
+  if (!match) return false;
+  if (match.arena || match.mode === "draft") return true;
+  if (String(match.roomId || "") === "demo-draft") return true;
+  if (arenaDeckName(match.me?.name) || arenaDeckName(match.ai?.name)) return true;
+  return Object.values(match.players || {}).some((pack) => arenaDeckName(pack?.name));
+}
+
+/** 밴픽 전에 정한 선공. 방장이 선공이면 true. */
+function arenaHostFirst(match) {
+  const first = String(match?.first || match?.draft?.first || "").trim();
+  const host = String(match?.host || "").trim();
+  if (first && host) return first === host;
+  if (typeof match?.hostFirst === "boolean") return match.hostFirst;
+  return true;
+}
+
+function arenaFieldsFromRoom(remoteMatch) {
+  const first = String(remoteMatch?.first || remoteMatch?.draft?.first || "").trim();
+  const arena = remoteMatch?.mode === "draft" || !!remoteMatch?.arena || !!remoteMatch?.draft;
+  const fields = { mode: remoteMatch?.mode || "", arena, first };
+  if (typeof remoteMatch?.hostFirst === "boolean") fields.hostFirst = remoteMatch.hostFirst;
+  else if (first) fields.hostFirst = first === String(remoteMatch?.host || "").trim();
+  return fields;
+}
+
 function matchFromRoom(remoteMatch, nick, roomId) {
   if (!remoteMatch?.players || !nick) return null;
   const mine = remoteMatch.players[nick];
@@ -4008,6 +4142,7 @@ function matchFromRoom(remoteMatch, nick, roomId) {
     bot: remoteMatch.bot || "",
     me: mine,
     ai: theirs,
+    ...arenaFieldsFromRoom(remoteMatch),
   };
 }
 
@@ -4071,6 +4206,7 @@ async function loadMatch() {
             bot: room.match.bot || "",
             me: hostPack,
             ai: oppPack,
+            ...arenaFieldsFromRoom(room.match),
           };
           saveMatch(fromServer, nick);
           return fromServer;
@@ -4763,6 +4899,49 @@ async function playPvpMatch(match) {
       match.matchId = `${roomId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     }
 
+    // 아레나는 밴픽 전에 선후공을 정하므로 대전 시작 동전은 건너뛴다.
+    if (isArenaMatch(match)) {
+      if (isHost && !spectating) {
+        let existing = null;
+        try { existing = await fetchPvpDuel(roomId); } catch { existing = null; }
+        const resumable = !!(existing?.ok && existing.seed != null && existing.chooser
+          && typeof existing.hostFirst === "boolean"
+          && existing.phase !== "resigned" && !existing.resignedBy);
+        if (resumable) {
+          seed = existing.seed;
+          hostFirst = !!existing.hostFirst;
+          if (existing.matchId) match.matchId = existing.matchId;
+          log("기존 대전 정보로 재접속합니다");
+        } else {
+          pvpCatchingUp = false;
+          seed = (Math.random() * 0xffffffff) >>> 0 || 1;
+          hostFirst = arenaHostFirst(match);
+          if (!match.matchId) match.matchId = `${roomId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          await clearPvpDuel(roomId);
+          const chooser = String(match.first || match.host || localNick);
+          await postPvpCoin(roomId, {
+            seed,
+            chooser,
+            host: match.host,
+            opp: match.opp,
+            matchId: match.matchId,
+          });
+          await initPvpDuel(roomId, {
+            seed,
+            hostFirst,
+            host: match.host,
+            opp: match.opp,
+            matchId: match.matchId,
+            chooser,
+          });
+        }
+      } else {
+        const init = await waitPvpInit(roomId, { timeoutMs: 180000 });
+        seed = init.seed;
+        hostFirst = !!init.hostFirst;
+        if (init.matchId) match.matchId = init.matchId;
+      }
+    } else {
     // 1) 방장만 동전(누가 고를지)을 올려 공유. 실제 선후공은 랜덤 당첨자가 정함.
     //    언어 변경 재접속 시에는 기존 듀얼을 유지한다.
     let coin = null;
@@ -4852,6 +5031,7 @@ async function playPvpMatch(match) {
         hideWaitingPrompt();
         clearPromptOverlay();
       }
+    }
     }
   } catch (err) {
     disarmPvpUnloadResign();
@@ -5275,13 +5455,22 @@ async function playRoomAiBroadcast(match) {
   } else {
     pvpCatchingUp = false;
     seed = (Math.random() * 0xffffffff) >>> 0 || 1;
-    // AI대전(demo-draft/아레나): 항상 내가 선후공 · 서버대전+AI: 동전 랜덤
-    const soloAi = String(roomId) === "demo-draft";
-    const first = (QUICK_START || AUTO)
-      ? Math.random() < 0.5
-      : await coinToss({ forcePlayerChoose: soloAi });
-    me = first ? 0 : 1;
-    hostFirst = me === 0;
+    // 아레나는 밴픽 전 동전 결과를 쓰고, 대전 시작 동전은 건너뛴다.
+    let first;
+    if (isArenaMatch(match)) {
+      hostFirst = arenaHostFirst(match);
+      const localNickNow = String(match.localNick || localNick || "").trim();
+      first = localNickNow && match.host && localNickNow !== match.host ? !hostFirst : hostFirst;
+      me = first ? 0 : 1;
+    } else {
+      // AI대전(demo-draft/아레나): 항상 내가 선후공 · 서버대전+AI: 동전 랜덤
+      const soloAi = String(roomId) === "demo-draft";
+      first = (QUICK_START || AUTO)
+        ? Math.random() < 0.5
+        : await coinToss({ forcePlayerChoose: soloAi });
+      me = first ? 0 : 1;
+      hostFirst = me === 0;
+    }
     matchId = match.matchId || `${roomId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     match.matchId = matchId;
     try {
@@ -5391,6 +5580,8 @@ async function playRoomAiBroadcast(match) {
 }
 
 async function playMatch(match) {
+  playingMatch = match;
+  viewingReplay = null;
   const urlSpectate = new URLSearchParams(location.search).get("spectate") === "1";
   if ((match?.spectate || urlSpectate) && match?.roomId) {
     match.spectate = true;
@@ -5725,6 +5916,100 @@ function replayOddsLabel(raw) {
     .replace(/^(일반소환|소환|효과발동|효과선택|세트|마함세트|체인발동|추가 발동|카드선택)\s+/, "")
     .trim();
   return name || text;
+}
+
+/** Korean card names stored in replay odds → current UI language. */
+let replayOddsNamePairs = null;
+
+async function ensureReplayOddsNames() {
+  if (replayOddsNamePairs) return;
+  const pairs = [];
+  const add = (id, koName) => {
+    const loc = cards.get(Number(id))?.name;
+    if (koName && loc && koName !== loc) pairs.push([String(koName), loc]);
+  };
+  try {
+    const ko = await loadJson("data/cards.json");
+    for (const c of ko.cards || []) add(c.id, c.name);
+  } catch { /* code lookup still works */ }
+  try {
+    const ai = await loadJson("data/ai/cards.json");
+    for (const [id, c] of Object.entries(ai.cards || {})) add(id, c?.name);
+  } catch { /* ignore */ }
+  pairs.sort((a, b) => b[0].length - a[0].length);
+  const seen = new Set();
+  replayOddsNamePairs = [];
+  for (const pair of pairs) {
+    if (seen.has(pair[0])) continue;
+    seen.add(pair[0]);
+    replayOddsNamePairs.push(pair);
+  }
+}
+
+function localizeReplayOddsNames(text) {
+  let s = String(text || "");
+  if (getLang() === "ko" || !replayOddsNamePairs) return s;
+  const exact = s.trim();
+  for (const [ko, loc] of replayOddsNamePairs) {
+    if (exact === ko) return loc;
+  }
+  for (const [ko, loc] of replayOddsNamePairs) {
+    if (!ko || ko.length < 2) continue;
+    if (s.includes(ko)) s = s.split(ko).join(loc);
+  }
+  for (const [ko, loc] of replayOddsNamePairs) {
+    if (!ko || ko.length >= 2) continue;
+    if (s === ko) return loc;
+    const safe = ko.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    s = s.replace(new RegExp(`(^|\\s)${safe}(?=$|\\s|\\()`, "g"), `$1${loc}`);
+  }
+  return s;
+}
+
+function localizeReplayOddsText(text, code = 0) {
+  const raw = String(text ?? "");
+  if (getLang() === "ko") return raw;
+  let s = raw.trim();
+  if (!s) return raw;
+  if (s === "대응 안함" || s === "체인안함") return t("analyse.opt.noCounter");
+  if (s === "배틀페이즈로") return t("analyse.opt.toBattle");
+  if (s === "엔드페이즈로") return t("analyse.opt.toEnd");
+  if (s === "메인2로") return t("analyse.opt.toMain2");
+  if (s === "선택완료") return getLang() === "ja" ? "選択完了" : "Confirm";
+  if (s === "취소") return t("common.cancel");
+  if (s === "돗테오키") return t("game.dotteTitle");
+  if (s === "대상 없음 (자신)" || s === "대상 없음(자신)") return t("game.replayAiAction.appearSelf");
+  if (/^(예|はい|Yes|효과사용:예)$/i.test(s)) return t("duel.yes");
+  if (/^(아니오|아니요|いいえ|No|효과사용:아니오|효과사용:아니요)$/i.test(s)) return t("duel.no");
+  if (s === t("duel.yes") || s === t("duel.no")) return s;
+
+  const places = { 왼쪽: t("duel.placeLeft"), 중앙: t("duel.placeMid"), 오른쪽: t("duel.placeRight") };
+  let place = "";
+  s = s.replace(/\s*\((왼쪽|중앙|오른쪽)\)\s*$/, (_, p) => {
+    place = ` (${places[p]})`;
+    return "";
+  }).trim();
+  const noop = /\(변화 없음\)/.test(s);
+  s = s.replace(/\s*\(변화 없음\)\s*$/, "").trim();
+
+  let prefix = "";
+  if (/^통상공격\s+/.test(s)) {
+    prefix = `${t("duel.normalAttack")} `;
+    s = s.replace(/^통상공격\s+/, "");
+  } else if (/^돗테오키\s+/.test(s)) {
+    prefix = `${t("game.dotteTitle")} `;
+    s = s.replace(/^돗테오키\s+/, "");
+  } else if (/^숫자선언/.test(s)) {
+    const n = s.replace(/^숫자선언\s*/, "").trim();
+    return n || t("game.replayAiAction.number");
+  }
+
+  const id = Number(code) || 0;
+  const named = id ? cards.get(id)?.name : "";
+  let body = localizeReplayOddsNames(s);
+  if (named && /[가-힣]/.test(body) && body === s) body = named;
+  const noopText = noop ? (getLang() === "ja" ? " (変化なし)" : " (no change)") : "";
+  return `${prefix}${body}${place}${noopText}`.trim();
 }
 
 /** 공격 선택: 돗테오키 / 통상공격을 접두로 구분해 표기 */
@@ -6088,7 +6373,56 @@ function appearChoiceOddLabel(text, shortName) {
   return replayOddsLabel(s);
 }
 
-function paintReplayOdds(rec, nicks, frames = null, at = 0, evals = null) {
+function oddsBoardLabel(name) {
+  const s = String(name || "").trim();
+  return !s || / · /.test(s) || /\[AI\]/.test(s) || /^(나|상대|自分|相手|Me|Opponent)\b/i.test(s);
+}
+
+function arenaNickFromLabel(name) {
+  let s = String(name || "").trim();
+  s = s.replace(/^(?:나|상대|自分|相手|Me|Opponent)\s*·\s*/iu, "").trim();
+  const patterns = [
+    /^(.*)의 아레나 덱$/u,
+    /^(.*)'s Arena Deck$/iu,
+    /^(.*)のアリーナデッキ$/u,
+  ];
+  for (const re of patterns) {
+    const m = s.match(re);
+    const nick = m?.[1]?.trim();
+    if (nick) return nick;
+  }
+  return "";
+}
+
+/** 확률표 제목은 닉네임만. 아레나 덱 이름에 붙은 「의 아레나 덱」은 뺀다. */
+function replayOddsTitle(label, seat, replay) {
+  const raw = String(label || "").trim();
+  const localized = localizeSideName(raw);
+  const arenaNick = arenaNickFromLabel(raw) || arenaNickFromLabel(localized);
+  const hasViewer = replay != null && replay.viewerSeat != null;
+  const viewer = Number(replay?.viewerSeat) === 1 ? 1 : 0;
+  const mine = hasViewer
+    ? seat === viewer
+    : /^(?:나|自分|Me)\s*·/u.test(raw) || /^(?:나|自分|Me)\s*·/u.test(localized);
+  const aiSeat = !!replay?.vsAi && (hasViewer
+    ? seat !== viewer
+    : /\[AI\]/.test(raw) || /^AI\b/i.test(localized));
+
+  if (aiSeat) {
+    if (arenaNick) return arenaNick;
+    return localized || raw || `P${seat}`;
+  }
+
+  const stored = String((mine ? replay?.decks?.me?.name : replay?.decks?.op?.name) || "").trim();
+  const storedArena = arenaNickFromLabel(stored);
+  if (storedArena) return storedArena;
+  if (stored && !oddsBoardLabel(stored)) return stored;
+  if (arenaNick) return arenaNick;
+  if (raw && !oddsBoardLabel(raw)) return localized || raw;
+  return localized || raw || `P${seat}`;
+}
+
+function paintReplayOdds(rec, nicks, frames = null, at = 0, evals = null, replay = null) {
   const panel = document.getElementById("replay-ai-odds");
   const nickEl = document.getElementById("replay-ai-odds-nick");
   const head = document.getElementById("replay-ai-odds-head");
@@ -6111,10 +6445,10 @@ function paintReplayOdds(rec, nicks, frames = null, at = 0, evals = null) {
     return;
   }
   replayAiOddsLastRec = rec;
-  const nick = (nicks && nicks[rec.p]) || `P${rec.p}`;
+  const nick = replayOddsTitle((nicks && nicks[rec.p]) || `P${rec.p}`, rec.p, replay);
   const appearChoice = isAppearChoiceYesNoRec(rec);
   const totteokiExtra = isTotteokiExtraYesNoRec(rec);
-  const appearFull = appearChoice ? appearNameFromFrames(frames, at) : "";
+  const appearFull = appearChoice ? localizeReplayOddsNames(appearNameFromFrames(frames, at)) : "";
   const appearShort = appearShortName(appearFull);
   const ak = actionKeyFromRec(rec);
   let action;
@@ -6128,7 +6462,7 @@ function paintReplayOdds(rec, nicks, frames = null, at = 0, evals = null) {
     const isTargetPick = rec.src === "support" || rec.src === "totte" || rec.src === "appear"
       || (ak === "card" && /^카드선택/.test(String(rec.o?.[rec.c] ?? rec.o?.[0] ?? "")));
     if (isTargetPick) {
-      const caster = casterNameForTargetRec(rec, frames, at, evals) || "—";
+      const caster = localizeReplayOddsNames(casterNameForTargetRec(rec, frames, at, evals) || "—");
       action = t("game.replayAiAction.target", { name: caster });
       if (action.startsWith("game.replayAiAction.")) action = `${caster} 대상 선택`;
     } else {
@@ -6162,7 +6496,7 @@ function paintReplayOdds(rec, nicks, frames = null, at = 0, evals = null) {
         : ak === "attack"
           ? attackChoiceOddLabel(g.label)
           : replayOddsLabel(g.label);
-    const label = el("span", "replay-ai-odd-label", labelText);
+    const label = el("span", "replay-ai-odd-label", localizeReplayOddsText(labelText, g.code));
     if (g.chosen) label.classList.add("is-pick");
     row.append(el("span", "replay-ai-odd-pct", `${g.pct}%`), label);
     body.append(row);
@@ -6184,6 +6518,8 @@ const SPEED_MAX = 3;
 
 async function viewReplay(id) {
   replaying = true;
+  playingMatch = null;
+  viewingReplay = null;
   replayAiOddsPos = null;
   replayAiOddsHidden = false;
   replayAiOddsLastRec = null;
@@ -6207,6 +6543,8 @@ async function viewReplay(id) {
   });
   const replay = await getReplay(id).catch(() => null);
   if (!replay) return toast(t("replay.missing"));
+  viewingReplay = replay;
+  await ensureReplayOddsNames();
   expandMultiPickEvalFrames(replay);
   annotateMultiPickSteps(replay);
   me = Number(replay.viewerSeat) === 1 ? 1 : 0;
@@ -6287,6 +6625,7 @@ async function viewReplay(id) {
       replay.frames,
       at,
       replay.evals,
+      replay,
     );
     saveProgress();
   };

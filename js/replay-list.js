@@ -1,7 +1,7 @@
 import { toast } from "./ui.js";
 import { deleteReplay, isReplay, listReplays, saveReplay } from "./replays.js";
 import { loadSounds, playBgm } from "./sound.js";
-import { applyI18n, t } from "./ui-i18n.js?v=analyseI18n4";
+import { applyI18n, t } from "./ui-i18n.js?v=botNames1";
 import { loadCards, readLibraryAsync, saveLibraryAsync } from "./decks.js";
 import { currentNick } from "./match-store.js";
 import { downloadAnalysisText, formatAnalysis } from "./ai/replay-analyse.js?v=analyseI18n4";

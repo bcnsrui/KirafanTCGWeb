@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-10T13:58:02Z",
+  "generatedAt": "2026-12-11T13:51:58Z",
   "base": "https://raw.githubusercontent.com/bcnsrui/KirafanTCG/main",
   "packs": {
     "sound": {
@@ -19,8 +19,8 @@
     },
     "data": {
       "file": "packs/data.zip",
-      "sha256": "c85ecb869f719e42ae67fde2c6f563b4a341f2bf7d6a2ce6d109f4f7c3d29ac8",
-      "size": 4275653,
+      "sha256": "97ddbf7dbba34a796667b3cd5323293552ed2e01b0ad2c1eeb03bec4b5d6f7cf",
+      "size": 4275822,
       "files": 136,
       "source": "packs"
     }
