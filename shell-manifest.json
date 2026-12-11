@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-11T13:51:54Z",
+  "generatedAt": "2026-12-11T14:18:23Z",
   "files": {
     "admin.html": {
       "sha256": "c14bc46d02f56967b1a1e327de9326925781fb4cb4f1d8cb675b78af37afc05c",
@@ -19,8 +19,8 @@
       "size": 9600
     },
     "game.html": {
-      "sha256": "01f8cb9d807e93d99969d57dd7c487c5610fe1be563363dd636903292761a826",
-      "size": 11182
+      "sha256": "4cc09f3589407f58825515c24b0e6d17910ac753cc1c35a78f9045747ea2445e",
+      "size": 11180
     },
     "index.html": {
       "sha256": "ee940e3bdb64c0fdf40920a755e8587392b04bdadc2ecc661820d6a167f4aa85",
@@ -123,8 +123,8 @@
       "size": 61921
     },
     "js/game.js": {
-      "sha256": "bfb6bac6572621f9da451db39b431f0cacf8c1df995fd87d709847f76d867be8",
-      "size": 288473
+      "sha256": "9263e14559f34e0514eef4f5750284b95bdc137900e84704a6dee1e36584f442",
+      "size": 288573
     },
     "js/i18n.js": {
       "sha256": "f228a12d6b229ed497950da67f388233316b10f73f37cff76b6193920d44544b",

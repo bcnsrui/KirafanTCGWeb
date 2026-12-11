@@ -5696,9 +5696,10 @@ function showHint(text) {
   document.getElementById("story-text").textContent = lines.join("\n");
   box.hidden = false;
   return new Promise((resolve) => {
+    const sideControls = (target) => target?.closest?.("#surrender, .side");
     const done = (e) => {
       if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
-      if (e.type === "click" && e.target.closest("#surrender")) return;   // (포기하고 나가기 works as usual)
+      if ((e.type === "click" || e.type === "keydown") && sideControls(e.target)) return;   // 나가기·왼쪽 탭은 대사보다 먼저
       e.preventDefault();
       e.stopPropagation();
       document.removeEventListener("click", done, true);
